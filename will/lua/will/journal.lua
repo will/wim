@@ -15,7 +15,8 @@ M.config = {
   --- replaced neorg's template file: a template can only be copied verbatim, so its
   --- headings and the ones the standup looked for were two sets of strings with nothing
   --- keeping them in step. `carry = true` brings unfinished work forward from the last
-  --- entry into a new one.
+  --- entry into a new one, and `links = true` marks the one section that collects the
+  --- URLs of auto-linked references, keeping them off the lines that mention them.
   sections = {
     { "Summary", standup = true },
     { "Log", standup = true },
@@ -25,6 +26,7 @@ M.config = {
     "Meetings",
     "Reference",
     "TIL",
+    { "Links", links = true },
   },
 
   --- Shorthands rewritten into norg links, each a Lua pattern plus either a `%s` URL
@@ -38,7 +40,7 @@ local function resolve(buf) return buf and buf ~= 0 and buf or vim.api.nvim_get_
 
 --- `config.sections` with its shorthand spelled out, so callers never have to care
 --- whether an entry was written as a bare name or a table of flags.
---- @return { name: string, standup: boolean, carry: boolean }[]
+--- @return { name: string, standup: boolean, carry: boolean, links: boolean }[]
 function M.sections()
   local sections = {}
   for _, spec in ipairs(M.config.sections) do
@@ -47,7 +49,12 @@ function M.sections()
     if type(name) ~= "string" then
       vim.notify("Journal: section " .. #sections + 1 .. " has no name", vim.log.levels.ERROR)
     else
-      sections[#sections + 1] = { name = name, standup = flags.standup == true, carry = flags.carry == true }
+      sections[#sections + 1] = {
+        name = name,
+        standup = flags.standup == true,
+        carry = flags.carry == true,
+        links = flags.links == true,
+      }
     end
   end
   return sections
@@ -147,7 +154,7 @@ end
 
 --- Task states that belong to the day they were reached, rather than following the
 --- author around until they are dealt with.
-local settled = { done = true, cancelled = true }
+local settled_states = { done = true, cancelled = true }
 
 --- @return string|nil the bare state of a list item, e.g. "undone", or nil if untasked
 local function item_state(node)
@@ -162,6 +169,14 @@ end
 
 local function is_item(kind) return kind:match "^unordered_list%d$" or kind:match "^ordered_list%d$" end
 
+--- Whether a list item's task is finished with, one way or the other. Shared with the
+--- standup, which leaves these out of the Slack message on the same grounds a new entry
+--- does not carry them forward: a finished task belongs to the log of the day it was
+--- finished, not to the list of what is still outstanding.
+--- @param node TSNode a list item
+--- @return boolean
+function M.settled(node) return settled_states[item_state(node) or ""] == true end
+
 --- The last row a node has text on. A node whose range ends at column zero has run on to
 --- the line below, its closing newline being part of it, so taking the end row at face
 --- value claims a line belonging to whatever comes next.
@@ -175,7 +190,7 @@ end
 --- still searched, so a done child of a live parent does not tag along.
 local function settled_rows(node, drop)
   for child in node:iter_children() do
-    if is_item(child:type()) and settled[item_state(child) or ""] then
+    if is_item(child:type()) and M.settled(child) then
       for row = child:range(), last_row(child) do
         drop[row] = true
       end
@@ -185,16 +200,65 @@ local function settled_rows(node, drop)
   end
 end
 
+--- Text of a node's named field, trimmed, or nil when it has no such field.
+local function field_text(node, name, source)
+  local child = node and node:field(name)[1]
+  return child and vim.trim(vim.treesitter.get_node_text(child, source)) or nil
+end
+
+--- The syntax tree of a buffer, or of a whole file read into a string, or nil when norg
+--- cannot be parsed -- which is the case in a buffer the parser has not attached to.
+--- @return TSNode|nil
+local function parse(source)
+  local get = type(source) == "number" and vim.treesitter.get_parser or vim.treesitter.get_string_parser
+  local ok, parser = pcall(get, source, "norg")
+  if not ok or not parser then return nil end
+  return parser:parse()[1]:root()
+end
+
+--- Every anchor definition in the document, as a map of lower-cased label to URL. An
+--- `[a-repo#324]` written on its own is an anchor declaration carrying no URL, so this is
+--- what gives one back: to the standup, so the Slack message keeps a real link, and to
+--- `gx`, so the URL opens without first going to look for it.
+--- @return table<string, string>
+function M.anchors(source, root)
+  root = root or parse(source)
+  if not root then return {} end
+
+  local urls = {}
+  local function walk(node)
+    if node:type() == "anchor_definition" then
+      local label, url
+      for child in node:iter_children() do
+        -- the description carries its own brackets, which the label does not
+        if child:type() == "link_description" then
+          label = vim.treesitter.get_node_text(child, source):sub(2, -2)
+        elseif child:type() == "link_location" then
+          url = field_text(child, "text", source)
+        end
+      end
+      if label and url then urls[label:lower()] = url end
+    end
+    for child in node:iter_children() do
+      walk(child)
+    end
+  end
+
+  walk(root)
+  return urls
+end
+
 --- The first heading called `name`, at any level and regardless of case, in document
---- order -- matching how the standup picks its sections out.
-local function find_heading(node, text, name)
+--- order -- matching how the standup picks its sections out. `source` is whatever
+--- get_node_text takes, so this serves both a buffer and a file read into a string.
+local function find_heading(node, source, name)
   for child in node:iter_children() do
     if child:type():match "^heading%d$" then
       local title = child:field "title"
-      title = title[1] and vim.trim(vim.treesitter.get_node_text(title[1], text)):lower()
+      title = title[1] and vim.trim(vim.treesitter.get_node_text(title[1], source)):lower()
       if title == name:lower() then return child end
     end
-    local nested = find_heading(child, text, name)
+    local nested = find_heading(child, source, name)
     if nested then return nested end
   end
   return nil
@@ -360,8 +424,34 @@ local function references(line)
   return found
 end
 
+--- The section anchor definitions are collected under, if one is flagged for it. With no
+--- such section the whole URL goes inline instead, which is what this repo's defaults do
+--- on their own.
+--- @return string|nil
+local function links_section()
+  for _, section in ipairs(M.sections()) do
+    if section.carry and section.links then
+      vim.notify("Journal: " .. section.name .. " cannot both carry and hold links", vim.log.levels.ERROR)
+    elseif section.links then
+      return section.name
+    end
+  end
+  return nil
+end
+
+--- The row to write anchor definitions on, which is the end of the section's existing
+--- content so new definitions land under any already there. A nil row means the section
+--- is not in this buffer at all, e.g. an entry written before it was configured.
+--- @return integer|nil
+local function definitions_row(buf, name)
+  local root = parse(buf)
+  local heading = root and find_heading(root, buf, name)
+  return heading and last_row(heading) + 1 or nil
+end
+
 --- Rewrites every configured shorthand into a norg link, skipping anything already inside
---- a link, a code block or verbatim text.
+--- a link, a code block or verbatim text. With a section flagged to hold them, the URL is
+--- parked there as an anchor definition and only `[the label]` is left on the line.
 --- @return boolean whether anything was rewritten
 function M.linkify(buf)
   buf = resolve(buf)
@@ -369,6 +459,10 @@ function M.linkify(buf)
   local window = vim.api.nvim_get_current_win()
   local cursor = vim.api.nvim_win_get_buf(window) == buf and vim.api.nvim_win_get_cursor(window) or nil
   local changed = false
+
+  local section = links_section()
+  local defined = section and M.anchors(buf) or {}
+  local wanted, order = {}, {}
 
   for index, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
     local row = index - 1
@@ -381,6 +475,16 @@ function M.linkify(buf)
     local text, shift = line, 0
     for _, edit in ipairs(edits) do
       local link = "{" .. edit.url .. "}[" .. edit.text .. "]"
+      if section then
+        link = "[" .. edit.text .. "]"
+        -- a label differing only in case is the same reference, so it needs no second
+        -- definition: the lookup is lower-cased, while the label is written as it was typed
+        local key = edit.text:lower()
+        if not defined[key] and not wanted[key] then
+          wanted[key] = true
+          order[#order + 1] = { label = edit.text, url = edit.url }
+        end
+      end
       text = text:sub(1, edit.from) .. link .. text:sub(edit.to + 1)
       -- keep the cursor on the same character: everything rewritten ahead of it grew
       if cursor and row == cursor[1] - 1 and edit.to <= cursor[2] then shift = shift + #link - (edit.to - edit.from) end
@@ -393,7 +497,72 @@ function M.linkify(buf)
     end
   end
 
+  if #order > 0 then
+    local row = definitions_row(buf, section)
+    local lines = {}
+
+    -- an entry written before the section was configured has not got one, so it needs
+    -- adding before anything can go under it
+    if not row then
+      row = vim.api.nvim_buf_line_count(buf)
+      lines[#lines + 1] = "* " .. section
+    end
+    for _, anchor in ipairs(order) do
+      lines[#lines + 1] = ("   [%s]{%s}"):format(anchor.label, anchor.url)
+    end
+
+    vim.api.nvim_buf_set_lines(buf, row, row, false, lines)
+    changed = true
+
+    -- definitions landing above the cursor push the line it is sitting on further down.
+    -- The live position, not the one read at the start: the loop above may have nudged
+    -- the column already.
+    if cursor and row <= cursor[1] - 1 then
+      local now = vim.api.nvim_win_get_cursor(window)
+      vim.api.nvim_win_set_cursor(window, { now[1] + #lines, now[2] })
+    end
+  end
+
   return changed
+end
+
+local link_kinds = { link = true, anchor_definition = true, anchor_declaration = true }
+
+--- The innermost link, anchor definition or anchor declaration the cursor is inside, or
+--- nil when it is not in one at all.
+local function link_at_cursor(buf)
+  local ok, node = pcall(vim.treesitter.get_node, { bufnr = buf, lang = "norg" })
+  if not ok then return nil end
+  while node and not link_kinds[node:type()] do
+    node = node:parent()
+  end
+  return node
+end
+
+--- The URL the link under the cursor leads to, following a declaration through to the
+--- definition that holds its URL. Nil when the cursor is not on a link, or when the link
+--- points at a heading or another file instead: those are a jump rather than something to
+--- open, and neorg's own hop makes a better job of them.
+--- @return string|nil
+function M.target(buf)
+  buf = resolve(buf)
+  local node = link_at_cursor(buf)
+  if not node then return nil end
+
+  local location, label
+  for child in node:iter_children() do
+    if child:type() == "link_location" then
+      location = child
+    elseif child:type() == "link_description" then
+      label = field_text(child, "text", buf)
+    end
+  end
+
+  -- a declaration is only a label; the URL is wherever that label was defined
+  if not location then return label and M.anchors(buf)[label:lower()] or nil end
+  local kind = location:field "type"
+  if not kind[1] or kind[1]:type() ~= "link_target_url" then return nil end
+  return field_text(location, "text", buf)
 end
 
 --- Buffer-local wiring for norg files: linkify on leaving insert mode, and the keymap
@@ -420,13 +589,50 @@ function M.attach(buf)
     end,
   })
 
-  require("will.utils").keymap(
-    "n",
-    "<localleader>s",
-    function() require("will.standup").copy(buf) end,
-    "Copy standup to clipboard",
-    { buffer = buf }
-  )
+  local keymap = require("will.utils").keymap
+  keymap("n", "<localleader>s", function() require("will.standup").copy(buf) end, "Copy standup to clipboard", {
+    buffer = buf,
+  })
+
+  -- Both keys are about reaching a link's target, and neither manages it here unaided.
+  -- `gx` only ever looks at the word under the cursor, so on `[a-repo#324]` it hands the
+  -- label to the browser; and nothing teaches it otherwise, because norg's highlight
+  -- queries carry no `url` metadata for it to read (:h gx). `gd` is go-to-definition from
+  -- whichever LSP has attached, and neorg's own server does not implement that method, so
+  -- it answers that it is unsupported. Resolving the URL from the tree fixes the first and
+  -- gives the second something to do, and following a declaration through to its
+  -- definition means one keypress where before it took a hop to the definition and another
+  -- from there.
+  -- not unique: overriding the stock `gx`, which is a global mapping, is the point
+  keymap("n", "gx", function()
+    -- no norg link under the cursor, so fall back to what gx does anyway: a bare URL
+    -- typed into an entry is not a link node, and should still open
+    vim.ui.open(M.target(buf) or vim.fn.expand "<cfile>")
+  end, "Open link under cursor", { buffer = buf, unique = false })
+
+  local function follow()
+    local url = M.target(buf)
+    -- a link to a heading or another file has no URL to open, and is a jump neorg already
+    -- knows how to make
+    if url then return vim.ui.open(url) end
+    vim.api.nvim_feedkeys(vim.keycode "<Plug>(neorg.esupports.hop.hop-link)", "m", false)
+  end
+
+  -- `gd` is claimed by will.lsp's go-to-definition as well, from LspAttach, so it has to
+  -- be taken back whenever a client turns up. Nothing is lost by holding on to it: neorg's
+  -- language server does not implement that method, so there `gd` only ever reported it as
+  -- unsupported. Scheduled rather than run inline because which of the two LspAttach
+  -- handlers goes first depends on whether will.lsp loaded before this ftplugin, which in
+  -- turn depends on whether the entry was opened from an argument or from inside a running
+  -- session; waiting until they have both been and gone sidesteps the question.
+  local function map_follow() keymap("n", "gd", follow, "Follow link under cursor", { buffer = buf, unique = false }) end
+
+  map_follow()
+  vim.api.nvim_create_autocmd("LspAttach", {
+    buffer = buf,
+    desc = "Keep gd following norg links",
+    callback = function() vim.schedule(map_follow) end,
+  })
 end
 
 local configured = false

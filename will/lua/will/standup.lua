@@ -13,12 +13,12 @@ M.config = {
   indent = "    ",
 
   --- Prefix per norg task state. Set one to "" to keep the item but drop its marker.
+  --- `done` and `cancelled` are absent on purpose rather than forgotten: those items
+  --- never reach the message, so a marker for them would be a setting that does nothing.
   todo_markers = {
     undone = "☐ ",
-    done = "☑ ",
     pending = "◐ ",
     on_hold = "⏸ ",
-    cancelled = "☒ ",
     urgent = "❗ ",
     uncertain = "❔ ",
     recurring = "🔁 ",
@@ -61,10 +61,16 @@ local function field_text(node, name, buf)
   return child and vim.trim(vim.treesitter.get_node_text(child, buf)) or nil
 end
 
+--- URLs of the entry's anchor definitions, by label, filled in for the buffer being
+--- rendered. A reference written as `[a-repo#324]` is an anchor declaration carrying no
+--- URL of its own, so the definition parked further down the entry is what keeps the link
+--- alive into Slack.
+local anchors = {}
+
 --- Web links become `[label](url)`, or stay bare when there is no label for Slack to show
 --- instead; every other target (headings, files, anchors) has no URL worth pasting into
 --- Slack, so only its label survives.
---- Shared by `link` and `anchor_definition`, which differ only in child order.
+--- Shared by `link`, `anchor_definition` and `anchor_declaration`.
 local function link_text(node, buf)
   local location, description
   for child in node:iter_children() do
@@ -77,6 +83,11 @@ local function link_text(node, buf)
   end
 
   local label = field_text(description, "text", buf)
+  -- a declaration has no location of its own: its URL is wherever it was defined
+  if not location and label then
+    local url = anchors[label:lower()]
+    return url and ("[" .. label .. "](" .. url .. ")") or label
+  end
   if not location then return label or "" end
 
   local target = field(location, "type")
@@ -103,7 +114,9 @@ local function render_segment(node, buf)
 
   local function collect(current)
     local kind = current:type()
-    if kind == "link" or kind == "anchor_definition" then return replace(current, link_text(current, buf)) end
+    if kind == "link" or kind == "anchor_definition" or kind == "anchor_declaration" then
+      return replace(current, link_text(current, buf))
+    end
     if kind == "inline_comment" then return replace(current, "") end
 
     local delimiter = slack_delimiters[kind]
@@ -200,7 +213,12 @@ render_children = function(node, buf, depth, out, skip)
   local ordered = 0
   for child, name in node:iter_children() do
     local kind = child:type()
-    if skip and child:equal(skip) then
+    local item = kind:match "^ordered_list%d$" or kind:match "^unordered_list%d$"
+    -- a finished task, and anything nested under it, belongs to the log rather than the
+    -- standup; the counter only advances for items that make it into the message
+    if item and require("will.journal").settled(child) then
+      if kind:match "^unordered_list%d$" then ordered = 0 end
+    elseif skip and child:equal(skip) then
       ordered = 0
     elseif kind:match "^ordered_list%d$" then
       ordered = ordered + 1
@@ -286,6 +304,11 @@ function M.render(buf)
   local ok, parser = pcall(vim.treesitter.get_parser, buf, "norg")
   if not ok or not parser then return {} end
   local root = parser:parse()[1]:root()
+
+  -- gathered from the whole entry, not just the sections being rendered: the definitions
+  -- live in a section of their own that the standup has no reason to include
+  anchors = require("will.journal").anchors(buf, root)
+
   local found = headings(buf, root)
 
   local message = {}

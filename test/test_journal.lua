@@ -184,31 +184,125 @@ h.test("references become norg links, and anything already linked is left alone"
     "   @end",
   })
 
+  -- no section flagged to hold them, so the URL goes inline: the other form has a test of
+  -- its own, and the protections below are the same either way
   with_links(function()
-    h.assert(require("will.journal").linkify(buf), "linkify reported no rewrite")
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-    local github = "https://github.com/an-org/widget/pull/"
+    with_sections({ "Today" }, function()
+      h.assert(require("will.journal").linkify(buf), "linkify reported no rewrite")
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      local github = "https://github.com/an-org/widget/pull/"
 
-    h.eq("title: widget#999", lines[2], "@document.meta was rewritten")
-    h.eq(
-      "   - Landed {"
-        .. github
-        .. "324}[widget#324] and {https://github.com/other-org/thing/pull/12}[other-org/thing#12]",
-      lines[6],
-      "a bare reference, or an explicitly-orged one, did not linkify"
-    )
-    h.eq(
-      "   - Ticket {https://tracker.example.com/browse/KEY-3279257}[KEY-3279257] blocks it",
-      lines[7],
-      "a tracker key did not linkify"
-    )
-    h.eq("   - Already {" .. github .. "7}[widget#7]", lines[8], "an existing link was linkified again")
-    h.eq("   - Verbatim `widget#111`", lines[9], "a verbatim span was rewritten")
-    h.eq("   - Not refs: XKEY-1 KEY-1x UTF-8 GPT-4", lines[10], "a false positive was linkified")
-    h.eq("   curl example.com/widget#555", lines[13], "a @code block was rewritten")
+      h.eq("title: widget#999", lines[2], "@document.meta was rewritten")
+      h.eq(
+        "   - Landed {"
+          .. github
+          .. "324}[widget#324] and {https://github.com/other-org/thing/pull/12}[other-org/thing#12]",
+        lines[6],
+        "a bare reference, or an explicitly-orged one, did not linkify"
+      )
+      h.eq(
+        "   - Ticket {https://tracker.example.com/browse/KEY-3279257}[KEY-3279257] blocks it",
+        lines[7],
+        "a tracker key did not linkify"
+      )
+      h.eq("   - Already {" .. github .. "7}[widget#7]", lines[8], "an existing link was linkified again")
+      h.eq("   - Verbatim `widget#111`", lines[9], "a verbatim span was rewritten")
+      h.eq("   - Not refs: XKEY-1 KEY-1x UTF-8 GPT-4", lines[10], "a false positive was linkified")
+      h.eq("   curl example.com/widget#555", lines[13], "a @code block was rewritten")
 
-    -- a second pass must be a no-op, since InsertLeave runs this over the whole buffer
-    h.eq(false, require("will.journal").linkify(buf), "linkify was not idempotent")
+      -- a second pass must be a no-op, since InsertLeave runs this over the whole buffer
+      h.eq(false, require("will.journal").linkify(buf), "linkify was not idempotent")
+    end)
+  end)
+  vim.cmd "bwipeout!"
+end)
+
+-- What `gx` opens and what `gd` follows, for each shape a link comes in. Neovim's own
+-- `gx` reads the word under the cursor, so on a label it would hand `widget#325` to the
+-- browser; resolving from the tree is what gets the URL, wherever it is written down.
+h.test("the link under the cursor resolves to its URL, label or not", function()
+  local buf = open_norg("2022-03-25_target.norg", {
+    "* Log",
+    "   - anchor [widget#325] here",
+    "   - inline {https://x.test/324}[widget#324] here",
+    "   - heading {* Log}[back to the log]",
+    "   - bare https://x.test/bare here",
+    "   - prose with no link at all",
+    "",
+    "* Links",
+    "   [widget#325]{https://x.test/325}",
+  })
+
+  local journal = require "will.journal"
+  local function target(row, needle)
+    local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1]
+    vim.api.nvim_win_set_cursor(0, { row, assert(line:find(needle, 1, true)) - 1 })
+    return journal.target(buf)
+  end
+
+  h.eq("https://x.test/325", target(2, "widget#325"), "a declaration did not resolve to its definition")
+  h.eq("https://x.test/324", target(3, "widget#324"), "an inline link's label did not resolve")
+  h.eq("https://x.test/324", target(3, "https"), "an inline link's own URL did not resolve")
+  h.eq("https://x.test/325", target(9, "widget#325"), "the definition itself did not resolve")
+
+  -- nil hands the key back to what it would otherwise have done: the `<cfile>` under the
+  -- cursor for gx, and neorg's hop, which jumps to headings properly, for gd
+  h.eq(nil, target(4, "back to"), "a heading link should be a jump, not a URL to open")
+  h.eq(nil, target(5, "https"), "a bare URL is not a link node")
+  h.eq(nil, target(6, "prose"), "prose is not a link")
+
+  vim.cmd "bwipeout!"
+end)
+
+-- With a section flagged to hold them, the URL is parked there and only the label stays
+-- on the line. The standup has to put the two back together, or the Slack message would
+-- lose the link that was the whole point of auto-linking.
+h.test("a flagged section collects link URLs, and the standup resolves them again", function()
+  local buf = open_norg("2022-03-24_anchors.norg", {
+    "2022-03-24 Thursday",
+    "",
+    "* Log",
+    "   - ( ) Landed widget#324, then widget#324 again",
+    "   - ( ) Ticket KEY-7 too",
+    "",
+    "* Links",
+  })
+
+  local specs = { { "Log", standup = true }, { "Links", links = true } }
+  with_links(function()
+    with_sections(specs, function()
+      local journal = require "will.journal"
+      h.assert(journal.linkify(buf), "linkify reported no rewrite")
+
+      -- stylua: ignore
+      h.eq(table.concat({
+        "2022-03-24 Thursday",
+        "",
+        "* Log",
+        "   - ( ) Landed [widget#324], then [widget#324] again",
+        "   - ( ) Ticket [KEY-7] too",
+        "",
+        "* Links",
+        "   [widget#324]{https://github.com/an-org/widget/pull/324}",
+        "   [KEY-7]{https://tracker.example.com/browse/KEY-7}",
+      }, "\n"), table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"), "wrong anchor rewrite")
+
+      -- a second pass must neither rewrite the labels nor define them twice
+      h.eq(false, journal.linkify(buf), "linkify was not idempotent")
+
+      h.eq(
+        table.concat({
+          "*2022-03-24 Thursday*",
+          "",
+          "*Log*",
+          "• ☐ Landed [widget#324](https://github.com/an-org/widget/pull/324), then "
+            .. "[widget#324](https://github.com/an-org/widget/pull/324) again",
+          "• ☐ Ticket [KEY-7](https://tracker.example.com/browse/KEY-7) too",
+        }, "\n"),
+        require("will.standup").copy(buf),
+        "the standup did not resolve the anchors"
+      )
+    end)
   end)
   vim.cmd "bwipeout!"
 end)
@@ -256,10 +350,15 @@ h.test("the standup message takes the flagged sections and drops the empty ones"
     "2022-03-24 Thursday",
     "",
     "* Yesterday",
-    "   - (x) Shipped it",
+    "   - (=) Still waiting on it",
     "",
     "* Today",
     "   - ( ) Next thing",
+    "   - (x) Shipped it, which belongs in the log",
+    "   - (_) Dropped it",
+    "",
+    "* Finished",
+    "   - (x) nothing here is outstanding",
     "",
     "* Blockers",
     "",
@@ -271,6 +370,7 @@ h.test("the standup message takes the flagged sections and drops the empty ones"
   local specs = {
     { "Yesterday", standup = true },
     { "Today", standup = true },
+    { "Finished", standup = true },
     { "Blockers", standup = true },
     { "Absent", standup = true },
     "Private",
@@ -283,11 +383,14 @@ h.test("the standup message takes the flagged sections and drops the empty ones"
       "*2022-03-24 Thursday*",
       "",
       "*Yesterday*",
-      "• ☑ Shipped it",
+      "• ⏸ Still waiting on it",
       "",
       "*Today*",
       "• ☐ Next thing",
     }, "\n"), message, "wrong standup message")
+    h.assert(not message:find "log", "a done task was included")
+    h.assert(not message:find "Dropped", "a cancelled task was included")
+    h.assert(not message:find "Finished", "a section with only finished tasks became a bare header")
     h.assert(not message:find "Blockers", "an empty section was emitted as a bare header")
     h.assert(not message:find "Private", "an unflagged section was included")
   end)
@@ -317,11 +420,12 @@ h.test("the standup message translates norg markup and links for slack", functio
     "* 2022-03-24 Thursday",
     "",
     "** Today",
-    "   - (x) Kept *bold*, made /italic/ and -struck- and `code`",
+    "   - (!) Kept *bold*, made /italic/ and -struck- and `code`",
     "   - ( ) Reviewed {https://github.com/an-org/widget/pull/324}[widget#324]",
     "   -- nested under it",
     "   - ( ) Bare {https://example.com} and a heading {* Today}[link]",
     "   ~ first",
+    "   ~ (x) numbering skips a finished one",
     "   ~ second",
   })
 
@@ -329,7 +433,7 @@ h.test("the standup message translates norg markup and links for slack", functio
     -- stylua: ignore
     h.eq(table.concat({
       "*Today*",
-      "• ☑ Kept *bold*, made _italic_ and ~struck~ and `code`",
+      "• ❗ Kept *bold*, made _italic_ and ~struck~ and `code`",
       "• ☐ Reviewed [widget#324](https://github.com/an-org/widget/pull/324)",
       "    ◦ nested under it",
       "• ☐ Bare https://example.com and a heading link",
@@ -459,11 +563,30 @@ h.test("the norg ftplugin attaches once per buffer", function()
   local attached = pcall(vim.cmd.runtime, "after/ftplugin/norg.lua")
   h.assert(attached, "re-sourcing the ftplugin raised, so a second FileType would error")
 
-  local maps = vim.fn.maparg(vim.keycode "<localleader>s", "n", false, true)
-  h.assert(maps.buffer == 1, "<localleader>s is not buffer-local: " .. vim.inspect(maps))
+  for _, lhs in ipairs { "<localleader>s", "gx", "gd" } do
+    local map = vim.fn.maparg(vim.keycode(lhs), "n", false, true)
+    h.assert(map.buffer == 1, lhs .. " is not buffer-local: " .. vim.inspect(map))
+  end
 
   local autocmds = vim.api.nvim_get_autocmds { event = "InsertLeave", buffer = buf }
   h.eq(1, #autocmds, "the linkify autocommand was registered more than once")
+  vim.cmd "bwipeout!"
+end)
+
+-- gd is go-to-definition from whichever LSP attached, and that map is set from LspAttach.
+-- Without taking it back the norg mapping would work at first and quietly stop once a
+-- client turned up. The LSP map is stood in for here rather than driven through will.lsp,
+-- which needs a real client to get as far as mapping anything.
+h.test("gd keeps following links after an LSP attaches", function()
+  local buf = open_norg("2022-03-24_lsp.norg", { "* Today" })
+  h.eq("Follow link under cursor", vim.fn.maparg("gd", "n", false, true).desc, "gd was not mapped on attach")
+
+  vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
+  vim.api.nvim_exec_autocmds("LspAttach", { buffer = buf, data = { client_id = 1 } })
+  h.settle()
+
+  local after = vim.fn.maparg("gd", "n", false, true)
+  h.eq("Follow link under cursor", after.desc, "gd stayed taken over: " .. vim.inspect(after.desc))
   vim.cmd "bwipeout!"
 end)
 
