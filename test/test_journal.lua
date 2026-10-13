@@ -34,18 +34,85 @@ end
 
 --- 2022-03-24 was a Thursday, which is the whole point: the weekday is computed from the
 --- date rather than written down, so a wrong one would be caught here.
+---
+--- Opening the file is the whole test: scaffolding hangs off the ftplugin, not off
+--- `:Journal`, so that `:Neorg journal today` in a day-old session fills the entry too.
 h.test("a new entry is scaffolded with its own date and the configured sections", function()
-  local buf = open_norg("2022-03-24_thursday.norg", {})
-
   with_sections({ { "Summary", standup = true }, "Reference" }, function()
-    h.assert(require("will.journal").scaffold(buf), "scaffold reported writing nothing")
+    local name = "2022-03-24_thursday.norg"
+    local buf = open_norg(name, {})
     h.eq(
       table.concat({ "2022-03-24 Thursday", "", "* Summary", "* Reference" }, "\n"),
       table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"),
-      "wrong skeleton"
+      "opening the entry did not scaffold it"
     )
+    -- putting a new file on disk is `:Journal`'s business, not every buffer's. ('modified'
+    -- is no use here: nvim folds an edit made during the FileType into the read itself.)
+    h.eq(0, #vim.fn.readfile(dir .. "/" .. name), "the scaffold was written out rather than left in the buffer")
   end)
   vim.cmd "bwipeout!"
+end)
+
+-- A Monday has to carry from the Friday before it, which neorg's week folders put in a
+-- different directory, and after time off the last entry may be weeks back. So the whole
+-- journal is searched rather than yesterday's filename guessed at.
+h.test("a carried section brings unfinished work forward across week folders", function()
+  local journal = require "will.journal"
+  local notes = vim.fn.tempname()
+  vim.fn.mkdir(notes .. "/journal/2022/11", "p")
+  vim.fn.mkdir(notes .. "/journal/2022/12", "p")
+
+  -- the Friday, two weeks back, with the stale entry in between that must not win
+  vim.fn.writefile(
+    { "2022-03-11 Friday", "", "* TODO", "   - ( ) ancient" },
+    notes .. "/journal/2022/11/2022-03-11_friday.norg"
+  )
+  -- stylua: ignore
+  vim.fn.writefile({
+    "2022-03-18 Friday",
+    "",
+    "* TODO",
+    "   - ( ) chase the review",
+    "   -- ( ) and its follow-up",
+    "   -- (x) a finished child, which stays behind",
+    "   - (x) shipped it",
+    "   - (_) dropped it",
+    "   - (-) half done",
+    "   some loose prose",
+    "",
+    "* Log",
+    "   - ( ) not this section",
+  }, notes .. "/journal/2022/12/2022-03-18_friday.norg")
+
+  local saved = journal.config.notes_dir
+  journal.config.notes_dir = notes
+
+  local ok, err = pcall(function()
+    with_sections({ { "TODO", carry = true }, "Log" }, function()
+      -- the Monday after, in a third week folder
+      local path = notes .. "/journal/2022/13/2022-03-21_monday.norg"
+      vim.fn.mkdir(vim.fs.dirname(path), "p")
+      vim.fn.writefile({}, path)
+      h.open(path)
+
+      -- stylua: ignore
+      h.eq(table.concat({
+        "2022-03-21 Monday",
+        "",
+        "* TODO",
+        "   - ( ) chase the review",
+        "   -- ( ) and its follow-up",
+        "   - (-) half done",
+        "   some loose prose",
+        "* Log",
+      }, "\n"), table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"), "wrong carry forward")
+      vim.cmd "bwipeout!"
+    end)
+  end)
+
+  journal.config.notes_dir = saved
+  vim.fn.delete(notes, "rf")
+  if not ok then error(err) end
 end)
 
 -- Scaffolding is for a brand new entry. Yesterday's, reopened, has to keep what is in it

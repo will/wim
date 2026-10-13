@@ -14,12 +14,13 @@ M.config = {
   --- `standup = true` is what puts it in the Slack message, which is why this list
   --- replaced neorg's template file: a template can only be copied verbatim, so its
   --- headings and the ones the standup looked for were two sets of strings with nothing
-  --- keeping them in step.
+  --- keeping them in step. `carry = true` brings unfinished work forward from the last
+  --- entry into a new one.
   sections = {
     { "Summary", standup = true },
     { "Log", standup = true },
     "On-call",
-    { "TODO", standup = true },
+    { "TODO", standup = true, carry = true },
     { "Blockers / Waiting", standup = true },
     "Meetings",
     "Reference",
@@ -37,15 +38,16 @@ local function resolve(buf) return buf and buf ~= 0 and buf or vim.api.nvim_get_
 
 --- `config.sections` with its shorthand spelled out, so callers never have to care
 --- whether an entry was written as a bare name or a table of flags.
---- @return { name: string, standup: boolean }[]
+--- @return { name: string, standup: boolean, carry: boolean }[]
 function M.sections()
   local sections = {}
   for _, spec in ipairs(M.config.sections) do
+    local flags = type(spec) == "table" and spec or {}
     local name = type(spec) == "string" and spec or spec[1]
     if type(name) ~= "string" then
       vim.notify("Journal: section " .. #sections + 1 .. " has no name", vim.log.levels.ERROR)
     else
-      sections[#sections + 1] = { name = name, standup = type(spec) == "table" and spec.standup == true }
+      sections[#sections + 1] = { name = name, standup = flags.standup == true, carry = flags.carry == true }
     end
   end
   return sections
@@ -125,6 +127,117 @@ local function entry_time(path)
   return os.time { year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12 }
 end
 
+--- The most recent entry dated before `time`, wherever it lives. Entries sit in week
+--- folders, so the one before a Monday is not a sibling, and after time off it may be
+--- weeks back -- hence a walk of the whole journal rather than a guess at the filename.
+--- @return string|nil path
+local function previous_entry(time)
+  local root = vim.fs.joinpath(vim.fn.expand(M.config.notes_dir), "journal")
+  if vim.fn.isdirectory(root) == 0 then return nil end
+
+  local path, found
+  for name, kind in vim.fs.dir(root, { depth = 5 }) do
+    local at = kind == "file" and name:match "%.norg$" and entry_time(vim.fs.basename(name))
+    if at and at < time and (not found or at > found) then
+      path, found = vim.fs.joinpath(root, name), at
+    end
+  end
+  return path
+end
+
+--- Task states that belong to the day they were reached, rather than following the
+--- author around until they are dealt with.
+local settled = { done = true, cancelled = true }
+
+--- @return string|nil the bare state of a list item, e.g. "undone", or nil if untasked
+local function item_state(node)
+  local state = node:field "state"
+  if not state[1] then return nil end
+  for child in state[1]:iter_children() do
+    local name = child:type():match "^todo_item_(.+)$"
+    if name then return name end
+  end
+  return nil
+end
+
+local function is_item(kind) return kind:match "^unordered_list%d$" or kind:match "^ordered_list%d$" end
+
+--- The last row a node has text on. A node whose range ends at column zero has run on to
+--- the line below, its closing newline being part of it, so taking the end row at face
+--- value claims a line belonging to whatever comes next.
+local function last_row(node)
+  local _, _, to, to_col = node:range()
+  return to_col == 0 and to - 1 or to
+end
+
+--- Rows covered by settled items, nested children included: a finished parent takes its
+--- subtree with it, since marking it done settles the lot. An unfinished item is kept but
+--- still searched, so a done child of a live parent does not tag along.
+local function settled_rows(node, drop)
+  for child in node:iter_children() do
+    if is_item(child:type()) and settled[item_state(child) or ""] then
+      for row = child:range(), last_row(child) do
+        drop[row] = true
+      end
+    else
+      settled_rows(child, drop)
+    end
+  end
+end
+
+--- The first heading called `name`, at any level and regardless of case, in document
+--- order -- matching how the standup picks its sections out.
+local function find_heading(node, text, name)
+  for child in node:iter_children() do
+    if child:type():match "^heading%d$" then
+      local title = child:field "title"
+      title = title[1] and vim.trim(vim.treesitter.get_node_text(title[1], text)):lower()
+      if title == name:lower() then return child end
+    end
+    local nested = find_heading(child, text, name)
+    if nested then return nested end
+  end
+  return nil
+end
+
+--- Unfinished content under `name` in the entry at `path`, as the lines it was written
+--- as: carrying the source across keeps indentation, nesting and markup intact rather
+--- than rendering it into something subtly different.
+--- @return string[]
+local function carried(path, name)
+  local lines = vim.fn.readfile(path)
+  local text = table.concat(lines, "\n")
+
+  local ok, parser = pcall(vim.treesitter.get_string_parser, text, "norg")
+  if not ok or not parser then return {} end
+
+  local heading = find_heading(parser:parse()[1]:root(), text, name)
+  if not heading then return {} end
+
+  local drop, first, last = {}, nil, nil
+  settled_rows(heading, drop)
+  for child, field in heading:iter_children() do
+    if field == "content" then
+      local from = child:range()
+      first = first or from
+      last = math.max(last or from, last_row(child))
+    end
+  end
+
+  local out = {}
+  for row = first or 0, last or -1 do
+    if not drop[row] then out[#out + 1] = lines[row + 1] end
+  end
+  -- dropping the settled items can leave blank lines stranded at either end
+  while out[1] == "" do
+    table.remove(out, 1)
+  end
+  while out[#out] == "" do
+    table.remove(out)
+  end
+  return out
+end
+
 --- Lays the date and the section headings into a journal entry that has nothing in it
 --- yet. An entry with any content is left alone, so this only ever fires on a new one.
 --- @return boolean whether anything was written
@@ -138,8 +251,13 @@ function M.scaffold(buf)
   if #lines > 1 or (lines[1] or "") ~= "" then return false end
 
   local skeleton = { os.date(M.config.date_format, time), "" }
+  local source -- resolved on demand, and false once looked for and not found
   for _, section in ipairs(M.sections()) do
     skeleton[#skeleton + 1] = "* " .. section.name
+    if section.carry then
+      if source == nil then source = previous_entry(time) or false end
+      if source then vim.list_extend(skeleton, carried(source, section.name)) end
+    end
   end
 
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, skeleton)
@@ -158,9 +276,12 @@ function M.open(when)
 
   vim.cmd("Neorg journal " .. when)
   -- deferred: neorg creates and opens the entry from inside that command, and scheduling
-  -- keeps this correct even if it ever stops doing so synchronously
+  -- keeps this correct even if it ever stops doing so synchronously. The ftplugin will
+  -- normally have scaffolded it already, which is why the write is conditional on the
+  -- buffer being dirty rather than on this call having been the one to fill it.
   vim.schedule(function()
-    if M.scaffold() then pcall(vim.cmd.write) end
+    M.scaffold()
+    if vim.bo.modified then pcall(vim.cmd.write) end
   end)
 end
 
@@ -279,6 +400,13 @@ end
 --- that copies a standup message out of the buffer.
 function M.attach(buf)
   buf = resolve(buf)
+
+  -- Scaffolding hangs off the buffer rather than off `:Journal`, because an entry can be
+  -- reached without going near that command -- `:Neorg journal today` in a session that
+  -- has been open since yesterday, or just editing the file. Left unwritten on purpose:
+  -- only an explicit `:Journal` should put a new file on disk.
+  M.scaffold(buf)
+
   local tick = vim.api.nvim_buf_get_changedtick(buf)
 
   vim.api.nvim_create_autocmd("InsertLeave", {
