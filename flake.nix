@@ -215,7 +215,11 @@
           };
         in
         {
-          default = app "dvim";
+          # the pure build, so `nix run github:will/wim` works without this checkout
+          default = {
+            type = "app";
+            program = "${self.packages.${system}.neovim}/bin/nvim";
+          };
           dvim = app "dvim";
           ntest = app "ntest";
           nprobe = app "nprobe";
