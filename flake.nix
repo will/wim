@@ -358,5 +358,6 @@
     # just cutting down on transitive input differences
     flake-parts.url = "github:hercules-ci/flake-parts";
     gen-luarc.inputs.flake-parts.follows = "flake-parts";
+    gen-luarc.inputs.nixpkgs.follows = "nixpkgs";
   };
 }
