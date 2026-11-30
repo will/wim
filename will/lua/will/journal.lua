@@ -64,6 +64,7 @@ end
 local settings_targets = {
   journal = function() return M.config end,
   standup = function() return require("will.standup").config end,
+  github = function() return require("will.github").config end,
 }
 
 --- Reads `<notes_dir>/journal/wim.lua`, which lives with the notes rather than in this
@@ -110,7 +111,7 @@ function M.load_settings()
   for name, values in pairs(settings) do
     local target = settings_targets[name]
     if not target then
-      complain("no module called " .. name .. ", expected journal or standup")
+      complain("no module called " .. name .. ", expected journal, standup or github")
     else
       local config = target()
       for key, value in pairs(values) do
@@ -582,16 +583,12 @@ local function link_at_cursor(buf)
   return node
 end
 
---- The URL the link under the cursor leads to, following a declaration through to the
---- definition that holds its URL. Nil when the cursor is not on a link, or when the link
---- points at a heading or another file instead: those are a jump rather than something to
---- open, and neorg's own hop makes a better job of them.
---- @return string|nil
-function M.target(buf)
-  buf = resolve(buf)
-  local node = link_at_cursor(buf)
-  if not node then return nil end
-
+--- The URL a link node leads to, and its label. Nil for a URL when the link points at a
+--- heading or another file instead: those are a jump rather than something to open.
+--- @param anchors table<string, string>|nil from `M.anchors`, looked up when not given
+--- @return string|nil url
+--- @return string|nil label
+local function link_url(node, buf, anchors)
   local location, label
   for child in node:iter_children() do
     if child:type() == "link_location" then
@@ -602,10 +599,46 @@ function M.target(buf)
   end
 
   -- a declaration is only a label; the URL is wherever that label was defined
-  if not location then return label and M.anchors(buf)[label:lower()] or nil end
+  if not location then return label and (anchors or M.anchors(buf))[label:lower()] or nil, label end
   local kind = location:field "type"
-  if not kind[1] or kind[1]:type() ~= "link_target_url" then return nil end
-  return field_text(location, "text", buf)
+  if not kind[1] or kind[1]:type() ~= "link_target_url" then return nil, label end
+  return field_text(location, "text", buf), label
+end
+
+--- The URL the link under the cursor leads to, following a declaration through to the
+--- definition that holds its URL. Nil when the cursor is not on a link, or when the link
+--- points at a heading or another file instead, which neorg's own hop makes a better job of.
+--- @return string|nil
+function M.target(buf)
+  buf = resolve(buf)
+  local node = link_at_cursor(buf)
+  if not node then return nil end
+  return (link_url(node, buf))
+end
+
+--- Every link in the buffer that leads to a URL, with the row it sits on. Declarations
+--- come back with the URL of their definition, so `[owl#3]` counts as a reference to the
+--- pull request wherever it is written.
+--- @return { row: integer, url: string, label: string|nil }[]
+function M.links(buf)
+  buf = resolve(buf)
+  local root = parse(buf)
+  if not root then return {} end
+
+  local anchors, found = M.anchors(buf, root), {}
+  local function walk(node)
+    if link_kinds[node:type()] then
+      local url, label = link_url(node, buf, anchors)
+      if url then found[#found + 1] = { row = (node:range()), url = url, label = label } end
+      return
+    end
+    for child in node:iter_children() do
+      walk(child)
+    end
+  end
+
+  walk(root)
+  return found
 end
 
 --- Buffer-local wiring for norg files: linkify on leaving insert mode, and the keymap
@@ -627,10 +660,13 @@ function M.attach(buf)
     callback = function()
       -- nothing typed since the last pass, so there is nothing new to rewrite
       if vim.api.nvim_buf_get_changedtick(buf) == tick then return end
-      M.linkify(buf)
+      -- a reference just linkified is one there is no status drawn for yet
+      if M.linkify(buf) then require("will.github").refresh(buf) end
       tick = vim.api.nvim_buf_get_changedtick(buf)
     end,
   })
+
+  require("will.github").attach(buf, function() return M.links(buf) end)
 
   local keymap = require("will.utils").keymap
   keymap("n", "<localleader>s", function() require("will.standup").copy(buf) end, "Copy standup to clipboard", {
@@ -698,6 +734,11 @@ function M.setup()
   vim.api.nvim_create_user_command("JournalLinkify", function() M.linkify() end, {
     desc = "Rewrite issue and ticket references as norg links",
   })
+  vim.api.nvim_create_user_command(
+    "JournalPRStatus",
+    function() require("will.github").refresh(vim.api.nvim_get_current_buf(), { force = true }) end,
+    { desc = "Refetch the review status of referenced pull requests" }
+  )
 
   keymap("n", "<leader>nj", function() M.open "today" end, "Journal today")
   keymap("n", "<leader>ny", function() M.open "yesterday" end, "Journal yesterday")

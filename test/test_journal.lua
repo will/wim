@@ -8,6 +8,10 @@ local h = dofile "test/helpers.lua"
 local dir = vim.fn.tempname() .. "/journal"
 vim.fn.mkdir(dir, "p")
 
+-- every norg buffer asks gh about the pull requests it mentions; only the tests of that
+-- turn it back on, with gh stood in for
+require("will.github").config.enabled = false
+
 --- Write a norg file and open it the way a user would.
 ---@param name string
 ---@param lines string[]
@@ -554,7 +558,7 @@ h.test("journal commands and keymaps are registered", function()
   h.deferred() -- will.journal.setup runs with the rest of the deferred config
 
   local commands = vim.api.nvim_get_commands {}
-  for _, name in ipairs { "Journal", "JournalLinkify" } do
+  for _, name in ipairs { "Journal", "JournalLinkify", "JournalPRStatus" } do
     h.assert(commands[name], ":" .. name .. " is not defined")
   end
 
@@ -644,6 +648,161 @@ h.test("gd keeps following links after an LSP attaches", function()
   local after = vim.fn.maparg("gd", "n", false, true)
   h.eq("Follow link under cursor", after.desc, "gd stayed taken over: " .. vim.inspect(after.desc))
   vim.cmd "bwipeout!"
+end)
+
+--- A pull request as the GraphQL query returns it, open and unreviewed unless told otherwise.
+local function pr(fields)
+  return vim.tbl_extend("force", {
+    __typename = "PullRequest",
+    state = "OPEN",
+    isDraft = false,
+    author = { login = "someone" },
+    reviewRequests = { nodes = {} },
+    latestOpinionatedReviews = { nodes = {} },
+    reviewThreads = { nodes = {} },
+    commits = { nodes = { { commit = { statusCheckRollup = { state = "SUCCESS" } } } } },
+  }, fields or {})
+end
+
+-- "Does this need me" depends on whose PR it is: on your own it is anything in the way of
+-- merging, on somebody else's it is whether they asked for your review.
+h.test("a pull request's status says whether it needs the viewer", function()
+  local status = require("will.github").status
+  local mine = { login = "me" }
+  local function asked(...)
+    local nodes = {}
+    for _, login in ipairs { ... } do
+      nodes[#nodes + 1] = { requestedReviewer = { login = login } }
+    end
+    return { nodes = nodes }
+  end
+  local function reviews(...)
+    return { nodes = vim.tbl_map(function(state) return { state = state } end, { ... }) }
+  end
+
+  -- stylua: ignore
+  local cases = {
+    { pr { state = "MERGED" }, "merged" },
+    { pr { state = "CLOSED" }, "closed" },
+    { pr { isDraft = true, author = mine }, "draft" },
+    { pr { author = mine, reviewDecision = "CHANGES_REQUESTED" }, "changes requested", "DiagnosticError" },
+    { pr { author = mine, commits = { nodes = { { commit = { statusCheckRollup = { state = "FAILURE" } } } } } },
+      "checks failing", "DiagnosticError" },
+    { pr { author = mine, reviewThreads = { nodes = { { isResolved = false }, { isResolved = true } } } },
+      "1 unresolved thread", "DiagnosticWarn" },
+    { pr { author = mine, reviewDecision = "APPROVED" }, "approved, ready to merge", "DiagnosticOk" },
+    -- a repo that requires no reviews has a null decision however the reviews went
+    { pr { author = mine, latestOpinionatedReviews = reviews("COMMENTED", "APPROVED") }, "approved, ready to merge" },
+    { pr { author = mine, latestOpinionatedReviews = reviews("APPROVED", "CHANGES_REQUESTED") }, "changes requested" },
+    { pr { author = mine }, "no reviewers requested", "DiagnosticWarn" },
+    { pr { author = mine, reviewRequests = asked("alice", "bob") }, "waiting on alice, bob", "DiagnosticInfo" },
+    { pr { reviewRequests = asked("alice", "me") }, "your review requested", "DiagnosticWarn" },
+    { pr { reviewDecision = "APPROVED" }, "approved", "DiagnosticOk" },
+    { pr { reviewRequests = asked "alice" }, "awaiting review", "DiagnosticInfo" },
+    { { __typename = "Issue", state = "OPEN" }, "open issue" },
+  }
+  for index, case in ipairs(cases) do
+    local got = status(case[1], "me")
+    h.eq(case[2], got and got.text, "case " .. index)
+    if case[3] then h.eq(case[3], got.hl, "case " .. index .. " highlight") end
+  end
+  h.eq(nil, status(nil, "me"), "a reference gh could not resolve should have no status")
+end)
+
+h.test("github references parse from their URLs and batch into one query", function()
+  local github = require "will.github"
+  h.eq("an-org/widget#3", github.parse("https://github.com/an-org/widget/pull/3").key, "a pull URL did not parse")
+  h.eq("an-org/widget#4", github.parse("https://github.com/An-Org/Widget/issues/4").key, "keys are not lower-cased")
+  h.eq(nil, github.parse "https://github.com/an-org/widget/blob/main/x.lua", "a file URL is not a reference")
+  h.eq(nil, github.parse "https://tracker.example.com/browse/KEY-1", "a tracker URL is not a reference")
+
+  local refs = vim.tbl_map(github.parse, {
+    "https://github.com/an-org/widget/pull/3",
+    "https://github.com/other/thing/pull/9",
+    "https://github.com/an-org/widget/pull/12",
+  })
+  local query, aliases = github.query(refs)
+  local _, repositories = query:gsub("repository%(", "")
+  h.eq(2, repositories, "references in the same repository were not batched together")
+  h.eq("an-org/widget#12", aliases["r1.n12"], "an alias did not map back to its reference")
+  h.eq("other/thing#9", aliases["r2.n9"], "an alias did not map back to its reference")
+end)
+
+--- Stands in for `gh api graphql`, answering from `items` (by `owner/repo#number`) the way
+--- GitHub would: under the aliases the query asked for. Counts the calls it gets.
+local function fake_gh(items, viewer)
+  local fake = { calls = 0 }
+  function fake.run(query, callback)
+    fake.calls = fake.calls + 1
+    local data, repo = { viewer = { login = viewer } }, nil
+    for line in query:gmatch "[^\n]+" do
+      local alias, owner, name = line:match '^%s*(r%d+): repository%(owner: "(.-)", name: "(.-)"%)'
+      if alias then
+        repo = { alias = alias, name = owner .. "/" .. name }
+        data[alias] = {}
+      end
+      local number = line:match "^%s*n(%d+): issueOrPullRequest"
+      if number then data[repo.alias]["n" .. number] = items[repo.name .. "#" .. number] end
+    end
+    vim.schedule(function() callback { data = data } end)
+  end
+  return fake
+end
+
+local function annotations(buf)
+  local found = {}
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, require("will.github").namespace, 0, -1, { details = true })) do
+    found[mark[2] + 1] = table.concat(vim.tbl_map(function(chunk) return chunk[1] end, mark[4].virt_text))
+  end
+  return found
+end
+
+-- Declarations resolve through their definition, so `[widget#324]` on a TODO line is a
+-- reference to the PR even though its URL is down in the links section.
+h.test("referenced pull requests get their review status drawn beside them", function()
+  local github = require "will.github"
+  local saved = github.run
+  github.reset()
+  github.config.enabled = true
+
+  local ok, err = pcall(function()
+    local fake = fake_gh({
+      ["an-org/widget#324"] = pr { author = { login = "me" }, reviewDecision = "CHANGES_REQUESTED" },
+      ["an-org/widget#5"] = pr { state = "MERGED" },
+    }, "me")
+    github.run = fake.run
+
+    -- opening the entry is enough: attaching fetches without being asked
+    local buf = open_norg("2022-03-24_status.norg", {
+      "* TODO",
+      "   - ( ) chase [widget#324]",
+      "   - ( ) both {https://github.com/an-org/widget/pull/5}[widget#5] and [widget#324]",
+      "   - ( ) a ticket {https://tracker.example.com/browse/KEY-1}[KEY-1]",
+      "",
+      "* Links",
+      "   [widget#324]{https://github.com/an-org/widget/pull/324}",
+    })
+    h.assert(vim.wait(2000, function() return annotations(buf)[2] ~= nil end), "no status was drawn")
+    h.eq(1, fake.calls, "one buffer's references should take one gh call")
+
+    local drawn = annotations(buf)
+    h.eq("  ● changes requested", drawn[2], "a declaration did not get its PR's status")
+    h.eq("  widget#5 ● merged  widget#324 ● changes requested", drawn[3], "a line with two PRs should label each")
+    h.eq(nil, drawn[4], "a tracker link is not a PR")
+    h.eq("  ● changes requested", drawn[7], "the definition did not get a status")
+
+    github.refresh(buf)
+    h.settle()
+    h.eq(1, fake.calls, "a fresh status was fetched again")
+    github.refresh(buf, { force = true })
+    h.assert(vim.wait(2000, function() return fake.calls == 2 end), ":JournalPRStatus should refetch regardless")
+    vim.cmd "bwipeout!"
+  end)
+
+  github.run = saved
+  github.config.enabled = false
+  github.reset()
+  if not ok then error(err) end
 end)
 
 vim.fn.delete(vim.fs.dirname(dir), "rf")
