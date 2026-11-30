@@ -115,6 +115,62 @@ h.test("a carried section brings unfinished work forward across week folders", f
   if not ok then error(err) end
 end)
 
+-- A carried `[widget#324]` is only a label; its URL lives in the links section, which is
+-- not carried. Only the definitions the carried lines still use come across with them.
+h.test("carried references bring their link definitions with them", function()
+  local journal = require "will.journal"
+  local notes = vim.fn.tempname()
+  vim.fn.mkdir(notes .. "/journal/2022/12", "p")
+
+  -- stylua: ignore
+  vim.fn.writefile({
+    "2022-03-18 Friday",
+    "",
+    "* TODO",
+    "   - ( ) chase [widget#324] and [KEY-7]",
+    "   - (x) shipped [widget#9]",
+    "",
+    "* Log",
+    "   - looked at [Widget#324] and [other#1]",
+    "",
+    "* Links",
+    "   [widget#324]{https://x.test/324}",
+    "   [widget#9]{https://x.test/9}",
+    "   [KEY-7]{https://x.test/KEY-7}",
+    "   [other#1]{https://x.test/other}",
+  }, notes .. "/journal/2022/12/2022-03-18_friday.norg")
+
+  local saved = journal.config.notes_dir
+  journal.config.notes_dir = notes
+
+  local ok, err = pcall(function()
+    -- the links section first, so its definitions are written before the section that
+    -- wanted them has been laid out
+    with_sections({ { "Links", links = true }, { "TODO", carry = true }, "Log" }, function()
+      local path = notes .. "/journal/2022/12/2022-03-21_monday.norg"
+      vim.fn.writefile({}, path)
+      h.open(path)
+
+      -- stylua: ignore
+      h.eq(table.concat({
+        "2022-03-21 Monday",
+        "",
+        "* Links",
+        "   [widget#324]{https://x.test/324}",
+        "   [KEY-7]{https://x.test/KEY-7}",
+        "* TODO",
+        "   - ( ) chase [widget#324] and [KEY-7]",
+        "* Log",
+      }, "\n"), table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"), "wrong carried links")
+      vim.cmd "bwipeout!"
+    end)
+  end)
+
+  journal.config.notes_dir = saved
+  vim.fn.delete(notes, "rf")
+  if not ok then error(err) end
+end)
+
 -- Scaffolding is for a brand new entry. Yesterday's, reopened, has to keep what is in it
 -- rather than have a fresh skeleton laid over the top.
 h.test("an entry that already has content is not scaffolded", function()

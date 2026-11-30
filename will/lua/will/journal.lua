@@ -266,25 +266,46 @@ end
 
 --- Unfinished content under `name` in the entry at `path`, as the lines it was written
 --- as: carrying the source across keeps indentation, nesting and markup intact rather
---- than rendering it into something subtly different.
---- @return string[]
+--- than rendering it into something subtly different. Alongside them come the anchor
+--- definitions those lines lean on: a `[widget#324]` carried without the definition
+--- behind it, which sits in another section, would be a label with nowhere to go.
+--- @return string[] lines
+--- @return { label: string, url: string }[] definitions
 local function carried(path, name)
   local lines = vim.fn.readfile(path)
   local text = table.concat(lines, "\n")
 
-  local ok, parser = pcall(vim.treesitter.get_string_parser, text, "norg")
-  if not ok or not parser then return {} end
-
-  local heading = find_heading(parser:parse()[1]:root(), text, name)
-  if not heading then return {} end
+  local root = parse(text)
+  local heading = root and find_heading(root, text, name)
+  if not heading then return {}, {} end
 
   local drop, first, last = {}, nil, nil
   settled_rows(heading, drop)
+  local anchors, definitions, seen = M.anchors(text, root), {}, {}
+  local function collect(node)
+    if node:type() == "anchor_declaration" then
+      if drop[node:range()] then return end
+      for child in node:iter_children() do
+        local label = child:type() == "link_description" and field_text(child, "text", text)
+        local url = label and anchors[label:lower()]
+        if url and not seen[label:lower()] then
+          seen[label:lower()] = true
+          definitions[#definitions + 1] = { label = label, url = url }
+        end
+      end
+      return
+    end
+    for child in node:iter_children() do
+      collect(child)
+    end
+  end
+
   for child, field in heading:iter_children() do
     if field == "content" then
       local from = child:range()
       first = first or from
       last = math.max(last or from, last_row(child))
+      collect(child)
     end
   end
 
@@ -299,7 +320,22 @@ local function carried(path, name)
   while out[#out] == "" do
     table.remove(out)
   end
-  return out
+  return out, definitions
+end
+
+--- The section anchor definitions are collected under, if one is flagged for it. With no
+--- such section the whole URL goes inline instead, which is what this repo's defaults do
+--- on their own.
+--- @return string|nil
+local function links_section()
+  for _, section in ipairs(M.sections()) do
+    if section.carry and section.links then
+      vim.notify("Journal: " .. section.name .. " cannot both carry and hold links", vim.log.levels.ERROR)
+    elseif section.links then
+      return section.name
+    end
+  end
+  return nil
 end
 
 --- Lays the date and the section headings into a journal entry that has nothing in it
@@ -314,13 +350,35 @@ function M.scaffold(buf)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   if #lines > 1 or (lines[1] or "") ~= "" then return false end
 
-  local skeleton = { os.date(M.config.date_format, time), "" }
+  -- carried first and laid out after, since the links section the definitions go under
+  -- may well come before the section that needed them
+  local content, definitions, seen = {}, {}, {}
   local source -- resolved on demand, and false once looked for and not found
   for _, section in ipairs(M.sections()) do
-    skeleton[#skeleton + 1] = "* " .. section.name
     if section.carry then
       if source == nil then source = previous_entry(time) or false end
-      if source then vim.list_extend(skeleton, carried(source, section.name)) end
+      if source then
+        local lines, used = carried(source, section.name)
+        content[section.name] = lines
+        for _, definition in ipairs(used) do
+          if not seen[definition.label:lower()] then
+            seen[definition.label:lower()] = true
+            definitions[#definitions + 1] = definition
+          end
+        end
+      end
+    end
+  end
+
+  local holder = #definitions > 0 and links_section() or nil
+  local skeleton = { os.date(M.config.date_format, time), "" }
+  for _, section in ipairs(M.sections()) do
+    skeleton[#skeleton + 1] = "* " .. section.name
+    vim.list_extend(skeleton, content[section.name] or {})
+    if section.name == holder then
+      for _, definition in ipairs(definitions) do
+        skeleton[#skeleton + 1] = ("   [%s]{%s}"):format(definition.label, definition.url)
+      end
     end
   end
 
@@ -422,21 +480,6 @@ local function references(line)
   end
 
   return found
-end
-
---- The section anchor definitions are collected under, if one is flagged for it. With no
---- such section the whole URL goes inline instead, which is what this repo's defaults do
---- on their own.
---- @return string|nil
-local function links_section()
-  for _, section in ipairs(M.sections()) do
-    if section.carry and section.links then
-      vim.notify("Journal: " .. section.name .. " cannot both carry and hold links", vim.log.levels.ERROR)
-    elseif section.links then
-      return section.name
-    end
-  end
-  return nil
 end
 
 --- The row to write anchor definitions on, which is the end of the section's existing
