@@ -31,7 +31,8 @@ return {
           -- parsers come from nix, and configuring them needs the removed
           -- nvim-treesitter module api
           ["core.integrations.treesitter"] = { config = { configure_parsers = false } },
-          ["core.concealer"] = {},
+          -- one icon per list depth (-, --, ---, ...); the last one repeats for deeper levels
+          ["core.concealer"] = { config = { icons = { list = { icons = { "●", "○", "◆", "◇", "▸", "▹" } } } } },
           ["core.journal"] = {
             config = {
               strategy = function(t) return string.lower("" .. os.date("%Y/%W/%Y-%m-%d_%A.norg", os.time(t))) end,
