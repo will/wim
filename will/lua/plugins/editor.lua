@@ -25,95 +25,80 @@ return {
   },
 
   {
-    "telescope.nvim", -- https://github.com/nvim-telescope/telescope.nvim
-    cmd = "Telescope",
-    before = function()
-      packadd "plenary.nvim"
-      packadd "telescope-zf-native.nvim"
-    end,
-    after = function()
-      local actions = require "telescope.actions"
-      local action_state = require "telescope.actions.state"
-
-      -- ripgrep's --hidden is baked into the finder's command when the picker is
-      -- built, so flipping it means relaunching the picker with the prompt,
-      -- directory and title carried across. Sticky for the rest of the session.
-      --
-      -- live_grep only: a picker does not keep the opts it was built from, and
-      -- grep_string's search term is one of them, so relaunching it would silently
-      -- re-search vim.fn.expand "<cword>" of whatever buffer we closed back to.
-      local grep_hidden = false
-      local function toggle_grep_hidden(prompt_bufnr)
-        grep_hidden = not grep_hidden
-        local picker = action_state.get_current_picker(prompt_bufnr)
-        local title = picker.prompt_title:gsub(" %(hidden%)$", "")
-        local opts = {
-          hidden = grep_hidden,
-          default_text = action_state.get_current_line(),
-          cwd = picker.cwd,
-          prompt_title = grep_hidden and title .. " (hidden)" or title,
-        }
-        actions.close(prompt_bufnr)
-        require("telescope.builtin").live_grep(opts)
-      end
-
-      require("telescope").setup {
-        pickers = {
-          live_grep = {
-            mappings = { i = { ["<M-h>"] = toggle_grep_hidden }, n = { ["<M-h>"] = toggle_grep_hidden } },
-          },
-        },
-        defaults = {
-          prompt_prefix = " ",
-          selection_caret = " ",
-          path_display = { shorten = { len = 3, exclude = { 1, 2, -1 } } },
-
-          extensions = { live_grep_args = { auto_quoting = true } },
-
-          mappings = {
-            i = {
-              ["<C-j>"] = actions.move_selection_next,
-              ["<C-k>"] = actions.move_selection_previous,
-            },
-          },
-        },
-      }
-      require("telescope").load_extension "zf-native"
-    end,
-    keys = {
-      { "<leader>ss", "<cmd>Telescope resume<cr>", desc = "Resume" },
-      { "<leader>sf", "<cmd>Telescope find_files<cr>", desc = "Files" },
-      { "<leader>sb", "<cmd>Telescope git_branches<cr>", desc = "Checkout branch" },
-      { "<leader>st", "<cmd>Telescope live_grep<cr>", desc = "Find text" },
-      { "<leader>sc", "<cmd>Telescope colorscheme<cr>", desc = "Colorscheme" },
-      { "<leader>sh", "<cmd>Telescope help_tags<cr>", desc = "Find Help" },
-      { "<leader>sM", "<cmd>Telescope man_pages<cr>", desc = "Man Pages" },
-      { "<leader>sn", "<cmd>Telescope notify theme=get_dropdown<cr>", desc = "Notifications" },
-      { "<leader>sR", "<cmd>Telescope registers<cr>", desc = "Registers" },
-      { "<leader>sk", "<cmd>Telescope keymaps<cr>", desc = "Keymaps" },
-      { "<leader>sC", "<cmd>Telescope commands<cr>", desc = "Commands" },
-    },
-  },
-
-  {
-    "neo-tree.nvim", -- https://github.com/nvim-neo-tree/neo-tree.nvim
+    "snacks.nvim", -- https://github.com/folke/snacks.nvim
+    cmd = "Pick",
     beforeAll = function()
       if vim.fn.argc() == 1 then
         local stat = vim.uv.fs_stat(vim.fn.argv(0)) ---@diagnostic disable-line
-        if stat and stat.type == "directory" then require("lz.n").trigger_load "neo-tree.nvim" end
+        if stat and stat.type == "directory" then require("lz.n").trigger_load "snacks.nvim" end
       end
     end,
-    before = function() packadd { "plenary.nvim", "nvim-web-devicons", "nui.nvim" } end,
     after = function()
-      require("neo-tree").setup {
-        close_if_last_window = true,
-        filesystem = {
-          use_libuv_file_watcher = true,
-          group_empty_dirs = true,
+      require("snacks").setup {
+        explorer = {},
+        picker = {
+          -- would take over vim.ui.select, but only once something had loaded us
+          ui_select = false,
+          sources = {
+            projects = { dev = { "~/code" }, patterns = { ".git", ".jj" } },
+          },
         },
       }
+
+      -- :Pick files, :Pick grep, ... so that mappings and the dashboard can lazy load us
+      vim.api.nvim_create_user_command("Pick", function(args) Snacks.picker[args.args]() end, {
+        nargs = 1,
+        complete = function(lead)
+          local sources = vim.tbl_keys(require "snacks.picker.config.sources")
+          table.sort(sources)
+          return vim.tbl_filter(function(name) return vim.startswith(name, lead) end, sources)
+        end,
+      })
+
+      -- the explorer would otherwise be left behind, filling the screen
+      vim.api.nvim_create_autocmd("QuitPre", {
+        group = vim.api.nvim_create_augroup("ExplorerLastWindow", { clear = true }),
+        callback = function()
+          local explorer = Snacks.picker.get({ source = "explorer" })[1]
+          if not explorer or explorer:is_focused() then return end
+
+          local theirs, others = {}, 0
+          for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            if vim.bo[vim.api.nvim_win_get_buf(win)].filetype:find "^snacks_" then
+              table.insert(theirs, win)
+            elseif vim.api.nvim_win_get_config(win).relative == "" then
+              others = others + 1
+            end
+          end
+          if others > 1 then return end
+
+          -- close() only gets to the windows a tick later, too late for this :quit
+          explorer:close()
+          for _, win in ipairs(theirs) do
+            pcall(vim.api.nvim_win_close, win, true)
+          end
+        end,
+      })
     end,
-    keys = { { "<leader>e", "<CMD>Neotree toggle reveal<CR>", desc = "NeoTree toggle" } },
+    keys = {
+      { "<leader>e", "<cmd>Pick explorer<cr>", desc = "Explorer toggle" },
+      { "<leader>ss", "<cmd>Pick resume<cr>", desc = "Resume" },
+      { "<leader>sf", "<cmd>Pick files<cr>", desc = "Files" },
+      { "<leader>sb", "<cmd>Pick git_branches<cr>", desc = "Checkout branch" },
+      { "<leader>st", "<cmd>Pick grep<cr>", desc = "Find text" },
+      { "<leader>sc", "<cmd>Pick colorschemes<cr>", desc = "Colorscheme" },
+      { "<leader>sh", "<cmd>Pick help<cr>", desc = "Find Help" },
+      { "<leader>sM", "<cmd>Pick man<cr>", desc = "Man Pages" },
+      -- not :Noice pick, which only finds its source when snacks was loaded before noice
+      {
+        "<leader>sn",
+        function() Snacks.picker(require("noice.integrations.snacks").source) end,
+        desc = "Notifications",
+      },
+      { "<leader>sR", "<cmd>Pick registers<cr>", desc = "Registers" },
+      { "<leader>sk", "<cmd>Pick keymaps<cr>", desc = "Keymaps" },
+      { "<leader>sC", "<cmd>Pick commands<cr>", desc = "Commands" },
+    },
   },
 
   {

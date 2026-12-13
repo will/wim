@@ -7,98 +7,104 @@ local trigger = require("lz.n").trigger_load
 -- Behavioral tests (tests one key function that works headlessly)
 --
 
-h.test("telescope: can open picker", function()
-  trigger "telescope.nvim"
-  require("telescope.builtin").help_tags()
-  vim.wait(2000, function() return vim.bo.filetype == "TelescopePrompt" end, 20)
-  h.eq("TelescopePrompt", vim.bo.filetype, "the help_tags prompt never opened")
-  require("telescope.actions").close(vim.api.nvim_get_current_buf())
-  h.leave_picker()
+local function explorer() return Snacks.picker.get({ source = "explorer" })[1] end
+
+h.test("snacks: :Pick opens a picker", function()
+  trigger "snacks.nvim"
+  vim.cmd "Pick help"
+  vim.wait(2000, function() return vim.bo.filetype == "snacks_picker_input" end, 20)
+  local opened = vim.bo.filetype
+  local function close()
+    for _, picker in ipairs(Snacks.picker.get()) do
+      -- closing one that is still searching can leave it erroring into the next test
+      vim.wait(5000, function() return not picker:is_active() end, 20)
+      picker:close()
+    end
+    h.leave_picker()
+  end
+  close()
+
+  -- not a source like the others, but a function beside them
+  vim.cmd "Pick resume"
+  vim.wait(2000, function() return Snacks.picker.get()[1] end, 20)
+  local resumed = (Snacks.picker.get()[1] or { opts = {} }).opts.source
+  close()
+  h.eq("snacks_picker_input", opened, "the help prompt never opened")
+  h.eq("help", resumed, "resume did not bring help back")
   h.eq("n", vim.fn.mode(1), "left insert mode behind")
 end)
 
--- telescope master dropped its Nvim 0.10 compat shims, including the wrappers that
--- used to stand in for vim.validate/vim.str_byteindex/vim.hl.range. transform_path
--- runs straight through the un-shimmed path, so it catches that fallout.
-h.test("telescope: our setup options survived", function()
-  trigger "telescope.nvim"
-  local conf = require("telescope.config").values
-
-  local pd = conf.path_display
-  h.assert(type(pd) == "table" and pd.shorten, "path_display.shorten lost: " .. vim.inspect(pd))
-  h.eq(
-    "/one/two/thr/fou/five.lua",
-    require("telescope.utils").transform_path({ path_display = pd }, "/one/two/three/four/five.lua"),
-    "path_display shorten no longer applied"
-  )
-
-  h.assert(conf.mappings and conf.mappings.i and conf.mappings.i["<C-j>"], "our insert-mode <C-j> mapping was dropped")
-  h.assert(require("telescope").extensions["zf-native"], "zf-native extension not registered")
+-- mappings and dashboard buttons are strings, so a source that does not exist only shows
+-- up when pressed
+h.test("snacks: every :Pick in the config names a real source", function()
+  trigger "snacks.nvim"
+  local sources = require "snacks.picker.config.sources"
+  local seen = 0
+  for _, file in ipairs(vim.fn.globpath(vim.o.runtimepath, "lua/{will,plugins}/*.lua", false, true)) do
+    for _, line in ipairs(vim.fn.readfile(file)) do
+      local name = line:match "[:>]Pick ([%w_]+)"
+      if name then
+        seen = seen + 1
+        h.assert(sources[name] or name == "resume", "no such picker: " .. name)
+      end
+    end
+  end
+  h.assert(seen >= 15, "only found " .. seen .. " uses, so this is not reading the config")
 end)
 
--- ripgrep's --hidden is baked into the finder's command when the picker is built, so
--- the toggle relaunches the picker. Nothing upstream provides the action, so check both
--- that it is registered and that it reaches a live prompt.
-h.test("telescope: live_grep has a hidden-file toggle", function()
-  trigger "telescope.nvim"
-  local mappings = (require("telescope.config").pickers.live_grep or {}).mappings
-  h.assert(mappings, "live_grep has no picker mappings")
-  h.eq("function", type(mappings.i["<M-h>"]), "no insert mode hidden toggle")
-  h.eq("function", type(mappings.n["<M-h>"]), "no normal mode hidden toggle")
+h.test("snacks: <leader>sn opens noice's history", function()
+  trigger "snacks.nvim"
+  trigger "noice.nvim"
+  -- noice records nothing without a UI attached, so stand in for its history
+  local source = require("noice.integrations.snacks").source
+  local finder, format, preview = source.finder, source.format, source.preview
+  source.finder = function() return { { text = "from noice" } } end
+  source.format, source.preview = "text", "none"
 
+  vim.api.nvim_feedkeys(" sn", "x", false)
+  local picker
+  local found = vim.wait(3000, function()
+    picker = Snacks.picker.get()[1]
+    return picker and picker:count() == 1
+  end, 20)
+  local text = found and picker:items()[1].text
+  if picker then picker:close() end
+  h.leave_picker()
+  source.finder, source.format, source.preview = finder, format, preview
+  h.eq("from noice", text)
+end)
+
+h.test("snacks: grep has a hidden-file toggle", function()
+  trigger "snacks.nvim"
   if vim.fn.executable "rg" ~= 1 then
     print "    (no rg; skipped driving the picker)"
     return
   end
 
-  require("telescope.builtin").live_grep()
-  vim.wait(2000, function() return vim.bo.filetype == "TelescopePrompt" end, 20)
-  local prompt = vim.api.nvim_get_current_buf()
-  local opened = vim.bo[prompt].filetype
-  local bound = false
-  for _, map in ipairs(vim.api.nvim_buf_get_keymap(prompt, "i")) do
-    if map.lhs == "<M-h>" then bound = true end
-  end
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  vim.fn.writefile({ "needle" }, dir .. "/shown.txt")
+  vim.fn.writefile({ "needle" }, dir .. "/.hidden.txt")
 
-  -- closing wipes the prompt buffer, so everything above had to be read first
-  require("telescope.actions").close(prompt)
+  local picker = Snacks.picker.grep { cwd = dir, search = "needle" }
+  local function finds(n)
+    return vim.wait(3000, function() return not picker:is_active() and picker:count() == n end, 20)
+  end
+  local ok, err = pcall(function()
+    h.assert(finds(1), "expected only the visible file, got " .. picker:count())
+    local map = vim.api.nvim_buf_call(
+      picker.input.win.buf,
+      function() return vim.fn.maparg("<M-h>", "i", false, true) end
+    )
+    h.assert(map.callback, "<M-h> is not bound in the prompt")
+    picker:action "toggle_hidden"
+    h.assert(finds(2), "the toggle did not add the hidden file, got " .. picker:count())
+  end)
+
+  picker:close()
   h.leave_picker()
-  h.eq("TelescopePrompt", opened, "live_grep prompt never opened")
-  h.assert(bound, "<M-h> not bound in the live_grep prompt")
-end)
-
--- grep_string must NOT get the toggle: a picker does not keep the opts it was built
--- from, so relaunching it would drop `search` and silently re-grep
--- vim.fn.expand "<cword>" of whatever buffer actions.close returned to, while the
--- caller's prompt_title went on claiming the original term.
-h.test("telescope: grep_string keeps its search term, and no toggle can take it away", function()
-  trigger "telescope.nvim"
-  h.eq(nil, (require("telescope.config").pickers.grep_string or {}).mappings, "grep_string got picker mappings again")
-
-  if vim.fn.executable "rg" ~= 1 then
-    print "    (no rg; skipped driving the picker)"
-    return
-  end
-
-  -- a term this repo has few of, so a fallback to <cword> could not look the same
-  require("telescope.builtin").grep_string { search = "npinsToPluginsAttrs" }
-  vim.wait(5000, function() return vim.bo.filetype == "TelescopePrompt" end, 20)
-  local prompt = vim.api.nvim_get_current_buf()
-  local picker = require("telescope.actions.state").get_current_picker(prompt)
-  vim.wait(5000, function() return picker.manager and picker.manager:num_results() > 0 end, 20)
-
-  local title = picker.prompt_title
-  local results = picker.manager and picker.manager:num_results() or 0
-  local bound = false
-  for _, map in ipairs(vim.api.nvim_buf_get_keymap(prompt, "i")) do
-    if map.lhs == "<M-h>" then bound = true end
-  end
-
-  require("telescope.actions").close(prompt)
-  h.leave_picker()
-  h.assert(not bound, "<M-h> is bound in the grep_string prompt, so it can be corrupted")
-  h.eq("Find Word (npinsToPluginsAttrs)", title, "the title stopped naming the search term")
-  h.assert(results > 0 and results < 20, "grep_string searched something else: " .. results .. " results")
+  vim.fn.delete(dir, "rf")
+  if not ok then error(err) end
 end)
 
 h.test("trouble: diagnostics command works", function()
@@ -265,27 +271,36 @@ h.test("mini.pairs: API available", function()
   h.assert(type(pairs.open) == "function", "pairs.open missing")
 end)
 
--- neo-tree opens its window off a scheduled callback, so wait for it rather than
--- closing the window that merely happens to be current
-h.test("neo-tree: can open", function()
-  trigger "neo-tree.nvim"
-  vim.cmd "Neotree"
-  vim.wait(2000, function() return vim.bo.filetype == "neo-tree" end)
-  h.eq("neo-tree", vim.bo.filetype, "neo-tree window did not open")
-  vim.cmd "Neotree close"
-  vim.wait(1000, function() return vim.bo.filetype ~= "neo-tree" end)
-  h.assert(vim.bo.filetype ~= "neo-tree", "neo-tree window did not close")
-end)
+h.test("snacks: the explorer reveals the current file, toggles, and quits with the last window", function()
+  trigger "snacks.nvim"
+  vim.cmd "tabnew test/fixtures/sample.lua"
+  local tabs = #vim.api.nvim_list_tabpages()
+  local main = vim.api.nvim_get_current_win()
 
--- guards against option renames on neo-tree's main branch, which is where 3.x
--- releases are cut from now that v3.x has stopped moving
-h.test("neo-tree: our setup options survived", function()
-  trigger "neo-tree.nvim"
-  local cfg = require("neo-tree").config
-  h.assert(cfg, "neo-tree config missing")
-  h.eq(true, cfg.close_if_last_window, "close_if_last_window not applied")
-  h.eq(true, cfg.filesystem.use_libuv_file_watcher, "use_libuv_file_watcher not applied")
-  h.eq(true, cfg.filesystem.group_empty_dirs, "group_empty_dirs not applied")
+  local ok, err = pcall(function()
+    vim.cmd "Pick explorer"
+    local revealed = vim.wait(5000, function()
+      local item = explorer() and explorer():current()
+      return item and vim.endswith(item.file, "test/fixtures/sample.lua")
+    end, 20)
+    h.assert(revealed, "the current file was not revealed")
+
+    vim.cmd "Pick explorer"
+    h.assert(vim.wait(2000, function() return not explorer() end, 20), "did not toggle closed")
+
+    vim.cmd "Pick explorer"
+    h.assert(vim.wait(2000, function() return explorer() end, 20), "did not reopen")
+    h.settle(3)
+    vim.api.nvim_set_current_win(main)
+    vim.cmd "quit"
+    local closed = vim.wait(2000, function() return #vim.api.nvim_list_tabpages() == tabs - 1 end, 20)
+    h.assert(closed, "the explorer outlived the last window")
+  end)
+
+  if explorer() then explorer():close() end
+  h.leave_picker()
+  if #vim.api.nvim_list_tabpages() == tabs then vim.cmd "tabclose!" end
+  if not ok then error(err) end
 end)
 
 --
@@ -300,7 +315,6 @@ h.test("blink.cmp: set up with the nix built rust matcher", function()
   h.eq("rust", require("blink.cmp.fuzzy").implementation_type)
 end)
 h.test("rose-pine", function() h.require_ok "rose-pine" end)
-h.test("plenary", function() h.require_ok "plenary" end)
 h.test("nvim-web-devicons", function() h.require_ok "nvim-web-devicons" end)
 
 h.test("leap.nvim: f/t motions jump, case sensitively, without deprecation warnings", function()
@@ -693,7 +707,7 @@ end)
 -- names the plugins that reached for an API Neovim has since removed. Scoped to the
 -- plugins we pin to a moving branch, so an unrelated plugin can't fail this.
 h.test("no deprecation warnings from branch-pinned plugins", function()
-  local watched = { "telescope", "trouble", "neo%-tree", "which%-key", "nvim%-nio", "neotest" }
+  local watched = { "snacks", "trouble", "which%-key", "nvim%-nio", "neotest" }
 
   -- Sentinel, so a report we failed to read can't pass as a clean one. A removal
   -- version this far out stays soft-deprecated, so it records without warning.
@@ -706,9 +720,18 @@ h.test("no deprecation warnings from branch-pinned plugins", function()
   vim.cmd "bwipeout!"
   h.assert(report:find("wim.sentinel", 1, true), "sentinel missing, so this report proves nothing:\n" .. report)
 
+  -- only the frame that made the call: further up are plugins that merely opened the window
+  -- or fired the event somebody else handled
+  local callers = {}
+  for frame in report:gmatch "stack traceback:\n%s*([^\n]+)" do
+    table.insert(callers, frame)
+  end
+  h.assert(#callers > 0, "no callers in the report, so this proves nothing:\n" .. report)
+  local called_by = table.concat(callers, "\n")
+
   local offenders = {}
   for _, plugin in ipairs(watched) do
-    if report:find(plugin) then table.insert(offenders, (plugin:gsub("%%", ""))) end
+    if called_by:find(plugin) then table.insert(offenders, (plugin:gsub("%%", ""))) end
   end
   h.eq(0, #offenders, "deprecated API use reported for: " .. table.concat(offenders, ", ") .. "\n" .. report)
 end)

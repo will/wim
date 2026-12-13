@@ -28,7 +28,13 @@ return {
           buffer_close_icon = "",
           diagnostics = "nvim_lsp",
           offsets = {
-            { filetype = "neo-tree", text = "NeoTree", highlight = "Directory", text_align = "left", padding = 1 },
+            {
+              filetype = "snacks_layout_box",
+              text = "Explorer",
+              highlight = "Directory",
+              text_align = "left",
+              padding = 1,
+            },
           },
         },
       }

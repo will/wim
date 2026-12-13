@@ -179,19 +179,6 @@
       "url": "https://github.com/nvim-mini/mini.nvim/archive/074335cd1d1877d67b4458c3b6a149bb606bfe75.tar.gz",
       "hash": "sha256-fr1J5335vmBy4YujVPzkdhnWEaBN2zzowQyuKfemavM="
     },
-    "neo-tree.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "nvim-neo-tree",
-        "repo": "neo-tree.nvim"
-      },
-      "branch": "main",
-      "submodules": false,
-      "revision": "760d9701953ad2b0277fe9776ba99bb011ecac2b",
-      "url": "https://github.com/nvim-neo-tree/neo-tree.nvim/archive/760d9701953ad2b0277fe9776ba99bb011ecac2b.tar.gz",
-      "hash": "sha256-b3A7m/eWDXRQBE20bsbbhRp063a1xRyyPAk4P4BjEXg="
-    },
     "neorg": {
       "type": "Git",
       "repository": {
@@ -357,19 +344,6 @@
       "url": "https://api.github.com/repos/pysan3/pathlib.nvim/tarball/v2.2.3",
       "hash": "sha256-YhCJeNKlcjgg3q51UWFhuIEPzNueC8YTpeuPPJDndvw="
     },
-    "plenary.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "nvim-lua",
-        "repo": "plenary.nvim"
-      },
-      "branch": "master",
-      "submodules": false,
-      "revision": "74b06c6c75e4eeb3108ec01852001636d85a932b",
-      "url": "https://github.com/nvim-lua/plenary.nvim/archive/74b06c6c75e4eeb3108ec01852001636d85a932b.tar.gz",
-      "hash": "sha256-nkfETDkPiE+Kd2BWYZijgUp9bP8RgFwRmvqJz2BMuq4="
-    },
     "rose-pine": {
       "type": "Git",
       "repository": {
@@ -383,6 +357,19 @@
       "url": "https://github.com/rose-pine/neovim/archive/ff483051a47e27d84bdef47703538df1ed9f4a47.tar.gz",
       "hash": "sha256-uFIave5TaC5WJj6zPrb3OBJKM/Z8tnhNoeIGaHJFym0="
     },
+    "snacks.nvim": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "folke",
+        "repo": "snacks.nvim"
+      },
+      "branch": "main",
+      "submodules": false,
+      "revision": "c3c86b1f7bd0b5da81f04d6a36b137ae50f2f44e",
+      "url": "https://github.com/folke/snacks.nvim/archive/c3c86b1f7bd0b5da81f04d6a36b137ae50f2f44e.tar.gz",
+      "hash": "sha256-oune5jyAaZMJxKU4p/3OFjD5dXt2X4Sqme3Uu806zUM="
+    },
     "spaceless.nvim": {
       "type": "Git",
       "repository": {
@@ -395,32 +382,6 @@
       "revision": "927fb0afb416ea39306af5842c247d810dfd5938",
       "url": "https://github.com/lewis6991/spaceless.nvim/archive/927fb0afb416ea39306af5842c247d810dfd5938.tar.gz",
       "hash": "sha256-t9wZ6ZYS42BDkJ2wcphcgqLobThyiCfGwhBVTdX7iGQ="
-    },
-    "telescope-zf-native.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "natecraddock",
-        "repo": "telescope-zf-native.nvim"
-      },
-      "branch": "master",
-      "submodules": false,
-      "revision": "5721be27df11a19b9cd95e6a4887f16f26599802",
-      "url": "https://github.com/natecraddock/telescope-zf-native.nvim/archive/5721be27df11a19b9cd95e6a4887f16f26599802.tar.gz",
-      "hash": "sha256-MCYnloqijGvmQRcdfMhYo5VkDNc4Yk35YCfNgbI1FcE="
-    },
-    "telescope.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "nvim-telescope",
-        "repo": "telescope.nvim"
-      },
-      "branch": "master",
-      "submodules": false,
-      "revision": "1e1bab730218eaf97fce743be3f56e51075928ac",
-      "url": "https://github.com/nvim-telescope/telescope.nvim/archive/1e1bab730218eaf97fce743be3f56e51075928ac.tar.gz",
-      "hash": "sha256-BuUst7wheKSL9dJztoB2zU1EFc90Q3YwdBCCNuNjF9c="
     },
     "toggleterm.nvim": {
       "type": "Git",

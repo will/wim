@@ -92,7 +92,7 @@ M.deferred = boot.deferred
 M.load = boot.load
 M.open = boot.open
 
---- Teardown for anything that opened a telescope picker: the picker schedules its own
+--- Teardown for anything that opened a picker: the picker schedules its own
 --- `startinsert`, which outlives the window and would otherwise eat the first keys the
 --- next test feeds.
 function M.leave_picker()
@@ -121,7 +121,7 @@ function M.report_and_exit()
     vim.cmd "cq 1"
   end
 
-  -- qa!, not q: plugins like neo-tree re-open their window off a timer, so the last
+  -- qa!, not q: a plugin can re-open their window off a timer, so the last
   -- window is not necessarily the only one, and a stray modified buffer would sit on an
   -- E37 prompt until the watchdog fired.
   vim.cmd "qa!"
