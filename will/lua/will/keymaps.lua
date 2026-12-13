@@ -18,6 +18,7 @@ set("n", "<bs>", "<cmd>nohlsearch<cr>", "Clear search")
 leader("q", "<cmd>q!<CR>", "Quit")
 leader("w", "<cmd>w!<CR>", "Save")
 leader("c", function() require("mini.bufremove").delete(0, false) end, "Close Buffer")
+leader("a", "<cmd>Other<cr>", "Other file")
 
 -- Better window navigation
 nmap("<C-h>", "<C-w>h")

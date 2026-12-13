@@ -29,6 +29,7 @@ local config = function()
   require "will.lsp"
   require("will.format").setup()
   require("will.journal").setup()
+  require("will.other").setup()
 end
 
 if utils.sandboxed() then

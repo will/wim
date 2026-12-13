@@ -286,26 +286,4 @@ return {
       { "<leader>xQ", "<cmd>Trouble qflist toggle<cr>", desc = "Quickfix List (Trouble)" },
     },
   },
-
-  {
-    "other.nvim", -- https://github.com/rgroli/other.nvim
-    cmd = { "Other", "OtherSplit", "OtherVSplit" },
-    keys = {
-      { "<leader>a", "<cmd>Other<cr>", desc = "Other file" },
-    },
-    after = function()
-      require("other-nvim").setup {
-        mappings = {
-          {
-            pattern = "/app/(.*)/(.*).rb$",
-            target = "/spec/%1/%2_spec.rb",
-          },
-          {
-            pattern = "/spec/(.*)/(.*)_spec.rb$",
-            target = "/app/%1/%2.rb",
-          },
-        },
-      }
-    end,
-  },
 }

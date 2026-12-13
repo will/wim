@@ -590,9 +590,22 @@ h.test("nvim-nio: async task runs to completion", function()
   vim.wait(1000, function() return done end)
   h.assert(done, "nio task did not complete")
 end)
-h.test("other.nvim", function()
-  trigger "other.nvim"
-  h.require_ok "other-nvim"
+h.test("other: <leader>a goes between a ruby file and its spec", function()
+  local find = require("will.other").find
+  h.eq("/p/spec/models/a/user_spec.rb", find "/p/app/models/a/user.rb")
+  h.eq("/p/app/models/a/user.rb", find "/p/spec/models/a/user_spec.rb")
+  h.eq(nil, find "/p/spec/spec_helper.rb")
+  h.eq(nil, find "/p/README")
+
+  local root = vim.fn.tempname()
+  vim.cmd.edit(root .. "/app/models/user.rb")
+  local from = vim.api.nvim_get_current_buf()
+  vim.api.nvim_feedkeys(" a", "x", false)
+  local to = vim.api.nvim_get_current_buf()
+  local name = vim.api.nvim_buf_get_name(to)
+  vim.api.nvim_buf_delete(to, { force = true })
+  if from ~= to then vim.api.nvim_buf_delete(from, { force = true }) end
+  h.assert(vim.endswith(name, "/spec/models/user_spec.rb"), "went to " .. name)
 end)
 h.test("mini.tabline: lists buffers and marks the unsaved one", function()
   vim.cmd.edit "unsaved.txt"

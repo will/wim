@@ -289,19 +289,6 @@
       "url": "https://github.com/nvim-tree/nvim-web-devicons/archive/ff24e6b2dca4468aceb55418aa6938273dadb8eb.tar.gz",
       "hash": "sha256-CqxISTy1gsc90HgHpPxqBJBCwPTNnDjd6B9OZ9p2JLk="
     },
-    "other.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "rgroli",
-        "repo": "other.nvim"
-      },
-      "branch": "main",
-      "submodules": false,
-      "revision": "1d48e090f6d1d53dda9fb5094af3f2006ebbb858",
-      "url": "https://github.com/rgroli/other.nvim/archive/1d48e090f6d1d53dda9fb5094af3f2006ebbb858.tar.gz",
-      "hash": "sha256-OZqpCpgbo5ULYTtthCIS/3Hs4k+dVOVkY2dKxQ1KF24="
-    },
     "pathlib.nvim": {
       "type": "GitRelease",
       "repository": {
