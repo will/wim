@@ -249,8 +249,9 @@ h.test("gitsigns: <leader>hU unstages the index and leaves the worktree alone", 
     vim.cmd "close"
   end)
 
+  -- the directory goes when nvim exits: gitsigns may still be about to run git in it, which
+  -- would fail whichever test came next
   vim.cmd "bwipeout!"
-  vim.fn.delete(dir, "rf")
   if not ok then error(err) end
 end)
 
