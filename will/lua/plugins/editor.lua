@@ -251,7 +251,7 @@ return {
           map("n", "<leader>hD", function() gitsigns.diffthis "~" end, "Diff This ~")
           -- clears itself on CursorMoved, so it does not belong in the <leader>t toggles
           map("n", "<leader>hi", gitsigns.preview_hunk_inline, "Preview Hunk Inline")
-          map("n", "<leader>hc", gitsigns.show_commit, "Show Commit")
+          map("n", "<leader>hc", function() gitsigns.show("HEAD", { open = "vsplit" }) end, "Show Commit")
 
           -- Text object
           map({ "o", "x" }, "ih", ":<C-U>Gitsigns select_hunk<CR>")
@@ -263,7 +263,7 @@ return {
   {
     "jujutsu.nvim", -- https://github.com/yannvanhalewyn/jujutsu.nvim
     before = function()
-      packadd { "plenary.nvim", "diffview-plus.nvim" }
+      packadd "diffview-plus.nvim"
       vim.cmd.runtime "plugin/diffview.lua"
     end,
     after = function()

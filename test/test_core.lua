@@ -163,6 +163,25 @@ h.test("the formatters our LSPs shell out to are on the wrapper's PATH", functio
   end
 end)
 
+h.test("the dashboard footer is a line of oblique, or empty without it", function()
+  local footer = require("alpha.themes.dashboard").section.footer.val
+  local path = vim.env.PATH
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  vim.fn.writefile({ "#!/bin/sh", "echo 'Honor thy error'", "echo second" }, dir .. "/oblique")
+  vim.fn.setfperm(dir .. "/oblique", "rwxr-xr-x")
+
+  local ok, err = pcall(function()
+    vim.env.PATH = dir
+    h.eq("Honor thy error", footer())
+    vim.env.PATH = "/nonexistent"
+    h.eq("", footer())
+  end)
+  vim.env.PATH = path
+  vim.fn.delete(dir, "rf")
+  if not ok then error(err) end
+end)
+
 h.test("treesitter available", function() h.require_ok "nvim-treesitter" end)
 
 h.test(

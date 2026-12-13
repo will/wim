@@ -1,13 +1,13 @@
 {
   stdenvNoCC,
   src,
-  neovim,
+  neovim-unwrapped,
 }:
 stdenvNoCC.mkDerivation {
   name = "vim-dirtytalk";
   inherit src;
 
-  nativeBuildInputs = [ neovim ];
+  nativeBuildInputs = [ neovim-unwrapped ];
 
   buildPhase = ''
     cat wordlists/*.words > allwords

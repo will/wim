@@ -1,6 +1,5 @@
 local packadd = require("will.utils").packadd
 
-packadd "plenary.nvim"
 packadd "nvim-web-devicons"
 packadd "alpha-nvim"
 
@@ -86,16 +85,10 @@ dashboard.section.buttons.val = {
   dashboard.button("q", "󰅚  Quit Neovim", ":qa<CR>"),
 }
 
-local Job = require "plenary.job"
 local footer = function()
-  local job = function()
-    local j = Job:new { command = "oblique" } ---@diagnostic disable-line: missing-fields
-    j:sync()
-    return j:result()[1]
-  end
-
-  local success, result = pcall(job)
-  return success and result or ""
+  -- vim.system throws when the command is missing
+  local ok, result = pcall(function() return vim.system({ "oblique" }, { text = true }):wait(5000) end)
+  return ok and vim.split(result.stdout or "", "\n")[1] or ""
 end
 
 dashboard.section.footer.val = footer

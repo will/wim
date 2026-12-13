@@ -166,7 +166,7 @@ h.test("gitsigns: our mappings call the non-deprecated actions", function()
     h.eq(gitsigns.preview_hunk_inline, callback "<leader>hi", "<leader>hi should preview_hunk_inline")
     h.eq(nil, callback "<leader>td", "<leader>td is back in the toggle namespace")
     h.eq(gitsigns.toggle_current_line_blame, callback "<leader>tb", "<leader>tb should be the real toggle")
-    h.eq(gitsigns.show_commit, callback "<leader>hc", "<leader>hc should show_commit")
+    h.assert(callback "<leader>hc", "<leader>hc is not mapped")
 
     -- and nothing we bind may be one of the actions gitsigns has since deprecated
     local retired = { "undo_stage_hunk", "toggle_deleted", "next_hunk", "prev_hunk" }
@@ -234,6 +234,13 @@ h.test("gitsigns: <leader>hU unstages the index and leaves the worktree alone", 
     )
     h.assert(git("diff", "--name-only"):find "hunk.txt", "<leader>hU reset the worktree, not just the index")
     h.eq("TWO", vim.api.nvim_buf_get_lines(buf, 1, 2, false)[1], "<leader>hU changed the buffer")
+
+    -- gitsigns folded show_commit into show(), whose own default is the current window
+    local wins = #vim.api.nvim_tabpage_list_wins(0)
+    vim.api.nvim_feedkeys(" hc", "x", false)
+    h.assert(until_true(function() return vim.bo.filetype == "git" end), "<leader>hc did not show the commit")
+    h.eq(wins + 1, #vim.api.nvim_tabpage_list_wins(0), "<leader>hc should open a split")
+    vim.cmd "close"
   end)
 
   vim.cmd "bwipeout!"
