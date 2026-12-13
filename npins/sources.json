@@ -26,6 +26,19 @@
       "url": "https://github.com/akinsho/bufferline.nvim/archive/655133c3b4c3e5e05ec549b9f8cc2894ac6f51b3.tar.gz",
       "hash": "sha256-ae4MB6+6v3awvfSUWlau9ASJ147ZpwuX1fvJdfMwo1Q="
     },
+    "conform.nvim": {
+      "type": "Git",
+      "repository": {
+        "type": "GitHub",
+        "owner": "stevearc",
+        "repo": "conform.nvim"
+      },
+      "branch": "master",
+      "submodules": false,
+      "revision": "a4938f667f36de219b97becb363c6d2296150ef2",
+      "url": "https://github.com/stevearc/conform.nvim/archive/a4938f667f36de219b97becb363c6d2296150ef2.tar.gz",
+      "hash": "sha256-4DEh636DNtCnICt6j8OxUuvVFr+63lACRPm11zIfXn8="
+    },
     "diffview-plus.nvim": {
       "type": "GitRelease",
       "repository": {
@@ -249,19 +262,6 @@
       "revision": "7bfd942445fb63089b59f97ca487d605e715f155",
       "url": "https://github.com/folke/noice.nvim/archive/7bfd942445fb63089b59f97ca487d605e715f155.tar.gz",
       "hash": "sha256-FKzhFVmPxshDV4mWpD3LofjRpd6pXesf9QQei1s5rAo="
-    },
-    "none-ls.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "nvimtools",
-        "repo": "none-ls.nvim"
-      },
-      "branch": "main",
-      "submodules": false,
-      "revision": "838f6f9df491bf0d3e5afc91866a052ed5d6e680",
-      "url": "https://github.com/nvimtools/none-ls.nvim/archive/838f6f9df491bf0d3e5afc91866a052ed5d6e680.tar.gz",
-      "hash": "sha256-ewbCo9JFEBt9ksPcPi5mKgZ79l03ZOxEAg+lPLaGGus="
     },
     "nui.nvim": {
       "type": "Git",

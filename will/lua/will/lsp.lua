@@ -65,6 +65,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
       vim.api.nvim_create_autocmd("BufWritePre", {
         buffer = event.buf,
         callback = function()
+          if require("will.format").handles(event.buf) then return end
           vim.lsp.buf.format { bufnr = event.buf, id = client.id, async = false, timeout_ms = 10000 }
         end,
       })
@@ -82,6 +83,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
     bufmap("gD", vim.lsp.buf.declaration, "Go to declaration")
     bufmap("go", vim.lsp.buf.type_definition, "Go to type definition")
     bufmap("gr", vim.lsp.buf.references, "List references")
-    bufmap("gf", vim.lsp.buf.format, "Format file")
+    bufmap("gf", require("will.format").format, "Format file")
   end,
 })

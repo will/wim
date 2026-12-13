@@ -27,7 +27,7 @@ local config = function()
   require "will.keymaps"
   require "will.autocommands"
   require "will.lsp"
-  require "will.null_ls"
+  require("will.format").setup()
   require("will.journal").setup()
 end
 

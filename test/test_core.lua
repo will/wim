@@ -61,7 +61,7 @@ h.test("colorscheme set", function() h.assert(vim.g.colors_name ~= nil, "no colo
 h.test("lz.n lazy loader available", function() h.require_ok "lz.n" end)
 
 -- lz.n only fires this on UIEnter, which never happens headlessly, so everything
--- hanging off it (keymaps, lsp, none-ls, blink, mini) needs a nudge
+-- hanging off it (keymaps, lsp, conform, blink, mini) needs a nudge
 h.test("deferred config loads", function()
   vim.api.nvim_exec_autocmds("User", { pattern = "DeferredUIEnter", modeline = false })
   h.assert(package.loaded["will.keymaps"], "will.keymaps not loaded")
@@ -146,11 +146,37 @@ h.test("lsp hover and signature help keep their borders once noice has loaded", 
   if not ok then error(err) end
 end)
 
-h.test("none-ls formatting sources", function()
-  local names = vim.tbl_map(function(s) return s.name end, require("null-ls.sources").get_all())
-  for _, want in ipairs { "stylua", "crystal_format" } do
-    h.assert(vim.tbl_contains(names, want), want .. " source missing, have " .. vim.inspect(names))
-  end
+h.test("conform formats lua and crystal on save, and gf works without an LSP", function()
+  local path = vim.env.PATH
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  -- crystal comes from a project's own environment, so stand in for `crystal tool format -`
+  vim.fn.writefile({ "#!/bin/sh", '[ "$*" = "tool format -" ] && tr a-z A-Z' }, dir .. "/crystal")
+  vim.fn.setfperm(dir .. "/crystal", "rwxr-xr-x")
+
+  local function lines() return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n") end
+  local ok, err = pcall(function()
+    vim.env.PATH = dir .. ":" .. path
+
+    vim.fn.writefile({ "local   x = {1,2}" }, dir .. "/a.lua")
+    vim.cmd.edit(dir .. "/a.lua")
+    vim.cmd "silent write"
+    h.eq("local x = { 1, 2 }", lines())
+    vim.cmd "bwipeout!"
+
+    vim.fn.writefile({ "puts 1" }, dir .. "/a.cr")
+    vim.cmd.edit(dir .. "/a.cr")
+    vim.cmd "silent write"
+    h.eq("PUTS 1", lines())
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "puts 2" })
+    vim.api.nvim_feedkeys("gf", "x", false)
+    h.eq("PUTS 2", lines(), "gf did not format")
+  end)
+
+  vim.cmd "bwipeout!"
+  vim.env.PATH = path
+  vim.fn.delete(dir, "rf")
+  if not ok then error(err) end
 end)
 
 -- Format-on-save is the LSP's, and an LSP that cannot find its formatter fails quietly:

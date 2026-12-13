@@ -2,7 +2,7 @@
 -- nprobe and ndump. Two things here are load-bearing and neither is discoverable.
 --
 -- lz.n hangs the second half of the config off UIEnter, which never fires headlessly, so
--- until deferred() runs there are no keymaps, no lsp, no none-ls, no blink and no mini.
+-- until deferred() runs there are no keymaps, no lsp, no conform, no blink and no mini.
 --
 -- Every npins plugin is an `opt` package that lz.n packadds on demand, so a probe asking
 -- about a plugin has to load it first or it will truthfully report nothing at all.
