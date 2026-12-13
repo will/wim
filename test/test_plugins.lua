@@ -548,9 +548,23 @@ h.test("bufferline.nvim", function()
   trigger "bufferline.nvim"
   h.require_ok "bufferline"
 end)
-h.test("noice.nvim", function()
+h.test("noice.nvim: notifications go through snacks, and <esc> dismisses them", function()
   trigger "noice.nvim"
   h.require_ok "noice"
+  h.assert(require("noice.view.backend.snacks").is_available(), "noice cannot see the snacks notifier")
+
+  local function shown()
+    return #vim.tbl_filter(
+      function(win) return vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "snacks_notif" end,
+      vim.api.nvim_list_wins()
+    )
+  end
+  Snacks.notifier.notify("from the test", "info")
+  local appeared = vim.wait(2000, function() return shown() > 0 end, 20)
+  vim.api.nvim_feedkeys(vim.keycode "<esc>", "x", false)
+  local dismissed = vim.wait(2000, function() return shown() == 0 end, 20)
+  h.assert(appeared, "the notification never showed")
+  h.assert(dismissed, "<esc> left it on screen")
 end)
 h.test("lualine.nvim", function()
   trigger "lualine.nvim"

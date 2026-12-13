@@ -46,11 +46,9 @@ return {
     event = "DeferredUIEnter",
     before = function()
       utils.packadd "nui.nvim"
-      utils.packadd "nvim-notify"
-      require("notify").setup { ---@diagnostic disable-line: missing-fields
-        background_colour = "#000000",
-      }
-      utils.keymap("n", "<esc>", "<esc><cmd>lua require('notify').dismiss()<cr>", "Dismiss noftifications")
+      -- shows the notifications, and noice only looks for it while starting up
+      require("lz.n").trigger_load "snacks.nvim"
+      utils.keymap("n", "<esc>", "<esc><cmd>lua Snacks.notifier.hide()<cr>", "Dismiss notifications")
     end,
     after = function()
       require("noice").setup {

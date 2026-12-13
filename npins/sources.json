@@ -276,19 +276,6 @@
       "url": "https://github.com/nvim-neotest/nvim-nio/archive/edcc181a875301dd21840189aa2f2f9ad69fc172.tar.gz",
       "hash": "sha256-7NWyTAF6cgB2weYRBmEtGnWlA+pn2A35wlLttOuLNN8="
     },
-    "nvim-notify": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "rcarriga",
-        "repo": "nvim-notify"
-      },
-      "branch": "master",
-      "submodules": false,
-      "revision": "8701bece920b38ea289b457f902e2ad184131a5d",
-      "url": "https://github.com/rcarriga/nvim-notify/archive/8701bece920b38ea289b457f902e2ad184131a5d.tar.gz",
-      "hash": "sha256-h7STMjY+CBTqBkIDJXgtJz4WhNeQ02ES2Jesi3jZXeM="
-    },
     "nvim-treesitter-context": {
       "type": "Git",
       "repository": {

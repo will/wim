@@ -36,9 +36,9 @@ return {
     after = function()
       require("snacks").setup {
         explorer = {},
+        notifier = { style = "fancy", timeout = 5000 },
         picker = {
-          -- would take over vim.ui.select, but only once something had loaded us
-          ui_select = false,
+          ui_select = false, -- leave vim.ui.select alone
           sources = {
             projects = { dev = { "~/code" }, patterns = { ".git", ".jj" } },
           },
@@ -89,7 +89,7 @@ return {
       { "<leader>sc", "<cmd>Pick colorschemes<cr>", desc = "Colorscheme" },
       { "<leader>sh", "<cmd>Pick help<cr>", desc = "Find Help" },
       { "<leader>sM", "<cmd>Pick man<cr>", desc = "Man Pages" },
-      -- not :Noice pick, which only finds its source when snacks was loaded before noice
+      -- the same as :Noice pick, without needing noice to be up
       {
         "<leader>sn",
         function() Snacks.picker(require("noice.integrations.snacks").source) end,
