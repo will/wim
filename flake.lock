@@ -225,6 +225,23 @@
         "type": "github"
       }
     },
+    "nixpkgs-neovim": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797169010,
+        "narHash": "sha256-feSNjCr7Yxix9VUzj1SBqQMxjjQQb5INf/O3W184tYo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "6d9d05a1da0661e18d8a4b50aa83dc15b115a1b0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "master",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-stable": {
       "locked": {
         "lastModified": 1720386169,
@@ -248,7 +265,8 @@
         "flake-parts": "flake-parts",
         "gen-luarc": "gen-luarc",
         "mnw": "mnw",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-neovim": "nixpkgs-neovim"
       }
     }
   },

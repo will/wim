@@ -3,6 +3,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-neovim,
       mnw,
       blink,
       gen-luarc,
@@ -10,7 +11,15 @@
       ...
     }:
     let
-      overlays = [ gen-luarc.overlays.default ];
+      overlays = [
+        gen-luarc.overlays.default
+        # 0.13 has not reached nixpkgs-unstable yet. Once it does, drop this and the input.
+        (final: _: {
+          neovim-unwrapped =
+            final.callPackage "${nixpkgs-neovim}/pkgs/by-name/ne/neovim-unwrapped/package.nix"
+              { };
+        })
+      ];
       utils = import ./utils.nix { inherit nixpkgs overlays; };
 
     in
@@ -344,6 +353,11 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # only for the neovim package, see overlays
+    nixpkgs-neovim = {
+      url = "github:NixOS/nixpkgs/master";
+      flake = false;
+    };
     mnw.url = "github:Gerg-L/mnw";
     blink = {
       url = "github:Saghen/blink.cmp";
