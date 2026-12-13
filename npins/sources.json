@@ -370,19 +370,6 @@
       "url": "https://github.com/lewis6991/spaceless.nvim/archive/927fb0afb416ea39306af5842c247d810dfd5938.tar.gz",
       "hash": "sha256-t9wZ6ZYS42BDkJ2wcphcgqLobThyiCfGwhBVTdX7iGQ="
     },
-    "toggleterm.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "akinsho",
-        "repo": "toggleterm.nvim"
-      },
-      "branch": "main",
-      "submodules": false,
-      "revision": "9a88eae817ef395952e08650b3283726786fb5fb",
-      "url": "https://github.com/akinsho/toggleterm.nvim/archive/9a88eae817ef395952e08650b3283726786fb5fb.tar.gz",
-      "hash": "sha256-fytbX+L12TK45YKFU9K+iFJcDrwboKabihc2LtX29J4="
-    },
     "trouble.nvim": {
       "type": "Git",
       "repository": {

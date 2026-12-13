@@ -55,12 +55,32 @@ return {
         end,
       })
 
+      -- not in keys below: blink's own <c-j> falls back to whatever was mapped when it came
+      -- up, and lz.n's stub would press <c-j> again, forever
+      vim.keymap.set("i", "<c-j>", "<esc><cmd>lua require('will.terminal').toggle()<cr>", { desc = "Toggle terminal" })
+
+      vim.api.nvim_create_autocmd("TermOpen", {
+        pattern = "term://*",
+        group = vim.api.nvim_create_augroup("TerminalKeys", { clear = true }),
+        callback = function(args)
+          local function map(lhs, rhs) vim.keymap.set("t", lhs, rhs, { buffer = args.buf }) end
+          map("jk", [[<C-\><C-n>]])
+          map("<C-h>", [[<C-\><C-n><C-W>h]])
+          map("<C-k>", [[<C-\><C-n><C-W>k]])
+          map("<C-l>", [[<C-\><C-n><C-W>l]])
+          -- hides will.terminal's own
+          if not vim.b[args.buf].snacks_terminal then map("<C-j>", [[<C-\><C-n><C-W>j]]) end
+        end,
+      })
+
       -- the explorer would otherwise be left behind, filling the screen
       vim.api.nvim_create_autocmd("QuitPre", {
         group = vim.api.nvim_create_augroup("ExplorerLastWindow", { clear = true }),
         callback = function()
           local explorer = Snacks.picker.get({ source = "explorer" })[1]
           if not explorer or explorer:is_focused() then return end
+          -- quitting a float, such as the terminal, leaves the window under it
+          if vim.api.nvim_win_get_config(0).relative ~= "" then return end
 
           local theirs, others = {}, 0
           for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
@@ -81,6 +101,8 @@ return {
       })
     end,
     keys = {
+      { "<c-j>", "<cmd>lua require('will.terminal').toggle()<cr>", desc = "Toggle terminal" },
+      { "<leader>jj", function() require("will.terminal").run "!!" end, desc = "Rerun last command" },
       { "<leader>e", "<cmd>Pick explorer<cr>", desc = "Explorer toggle" },
       { "<leader>ss", "<cmd>Pick resume<cr>", desc = "Resume" },
       { "<leader>sf", "<cmd>Pick files<cr>", desc = "Files" },
@@ -113,46 +135,11 @@ return {
   },
 
   {
-    "toggleterm.nvim", -- https://github.com/akinsho/toggleterm.nvim
-    cmd = { "ToggleTerm", "TermExec" },
-    keys = {
-      { "<c-j>", desc = "ToggleTerm" },
-      { "<leader>jj", "<cmd>TermExec cmd='!!'<CR>", desc = "Rerun last command" },
-    },
-    after = function()
-      local tt = require "toggleterm"
-      tt.setup {
-        open_mapping = [[<c-j>]],
-        shade_terminals = true,
-        shading_factor = 2,
-        direction = "float",
-        highlights = require "rose-pine.plugins.toggleterm",
-        float_opts = {
-          border = "curved",
-          winblend = 10,
-        },
-      }
-
-      local set_km = function(map, cmd) vim.api.nvim_buf_set_keymap(0, "t", map, cmd, { noremap = true }) end
-      vim.api.nvim_create_autocmd("TermOpen", {
-        pattern = "term://*",
-        callback = function()
-          set_km("jk", [[<C-\><C-n>]])
-          set_km("<C-h>", [[<C-\><C-n><C-W>h]])
-          set_km("<C-j>", [[<C-\><C-n><C-W>j]])
-          set_km("<C-k>", [[<C-\><C-n><C-W>k]])
-          set_km("<C-l>", [[<C-\><C-n><C-W>l]])
-        end,
-        group = vim.api.nvim_create_augroup("CustomToggleTerm", { clear = true }),
-      })
-    end,
-  },
-
-  {
     "vim-test", -- https://github.com/vim-test/vim-test
     cmd = { "TestNearest", "TestFile", "TestSuite", "TestLast" },
     before = function()
-      vim.g["test#strategy"] = "toggleterm"
+      vim.g["test#custom_strategies"] = { float = function(cmd) require("will.terminal").run(cmd) end }
+      vim.g["test#strategy"] = "float"
       vim.g["test#ruby#rspec#executable"] = "ppspec"
     end,
     keys = {

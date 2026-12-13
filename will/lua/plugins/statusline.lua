@@ -84,7 +84,7 @@ return {
         lualine_z = {},
       },
       tabline = {},
-      extensions = { "toggleterm", "man", "nvim-dap-ui", "trouble" },
+      extensions = { "man", "nvim-dap-ui", "trouble" },
     }
   end,
 }

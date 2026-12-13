@@ -127,7 +127,7 @@ end
 --- Deprecated API use, by plugin. vim.deprecated's health report is built from the
 --- vim.deprecate() calls made during this session, so loading a plugin is not enough: the
 --- offending line has to run. Expect an empty report from --load-all alone, and drive the
---- feature you suspect (`nprobe --load toggleterm.nvim -e 'vim.cmd "ToggleTerm"'`) if you
+--- feature you suspect (`nprobe --load trouble.nvim -e 'vim.cmd "Trouble diagnostics"'`) if you
 --- want its warnings counted.
 function reports.deprecations()
   -- A sentinel, so an empty report means "nothing deprecated ran" rather than "the report

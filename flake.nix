@@ -181,8 +181,8 @@
       #   ndump plugins
       # A deprecation only records when the offending line runs, so for that report drive
       # the feature first, in one session:
-      #   WIM_DUMP_REPORT=deprecations nprobe --load toggleterm.nvim \
-      #     -e 'vim.cmd "ToggleTerm" return dofile "test/dump.lua"'
+      #   WIM_DUMP_REPORT=deprecations nprobe --load trouble.nvim \
+      #     -e 'vim.cmd "Trouble diagnostics" return dofile "test/dump.lua"'
       # test/dump.lua carries the reports themselves.
       ndump =
         { pkgs, system }:

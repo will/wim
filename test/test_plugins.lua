@@ -518,9 +518,59 @@ h.test("which-key.nvim", function()
   h.eq("modern", require("which-key.config").options.preset, "our modern preset was not recorded")
   h.assert(type(require("which-key").add) == "function", "which-key.add (v3 spec API) missing")
 end)
-h.test("toggleterm.nvim", function()
-  trigger "toggleterm.nvim"
-  h.require_ok "toggleterm"
+h.test("terminal: <c-j> in insert mode is not a lazy loading stub", function()
+  trigger "snacks.nvim"
+  -- blink would fall back to the stub, which presses <c-j> again, and hang
+  local found = vim.tbl_filter(function(map) return map.lhs == "<C-J>" end, vim.api.nvim_get_keymap "i")[1]
+  h.assert(found and (found.rhs or ""):find("will.terminal", 1, true), "mapped to " .. vim.inspect(found))
+end)
+
+h.test("terminal: toggles, survives a :cd, runs vim-test's command, and closes with its shell", function()
+  trigger "vim-test"
+  local terminal = require "will.terminal"
+  local shell, cwd = vim.o.shell, vim.fn.getcwd()
+  vim.o.shell = "sh"
+
+  local function window()
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "snacks_terminal" then return win end
+    end
+  end
+  local function await(what, cond) h.assert(vim.wait(5000, cond, 20), what) end
+
+  local ok, err = pcall(function()
+    terminal.toggle(1)
+    await("did not open", window)
+    local buf = vim.api.nvim_win_get_buf(window())
+    terminal.toggle(1)
+    await("did not hide", function() return not window() end)
+
+    vim.cmd.cd "/"
+    vim.fn["test#shell"]("echo ran-$((40 + 2))", "float")
+    await("the strategy did not show the terminal", window)
+    h.eq(buf, vim.api.nvim_win_get_buf(window()), "a :cd made a second terminal")
+    await(
+      "the command did not run",
+      function() return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find "ran%-42" end
+    )
+
+    terminal.run "exit 3"
+    await("a failing shell left its window behind", function() return not window() end)
+    await("and its buffer", function() return not vim.api.nvim_buf_is_valid(buf) end)
+
+    terminal.toggle(1)
+    await("did not reopen", window)
+    buf = vim.api.nvim_win_get_buf(window())
+    terminal.toggle(1)
+    await("did not hide again", function() return not window() end)
+    vim.fn.chansend(vim.bo[buf].channel, "exit\r")
+    await("a hidden shell's buffer outlived it", function() return not vim.api.nvim_buf_is_valid(buf) end)
+  end)
+
+  vim.o.shell = shell
+  vim.cmd.cd(cwd)
+  vim.cmd "stopinsert"
+  if not ok then error(err) end
 end)
 h.test("neotest", function()
   trigger "neotest"
