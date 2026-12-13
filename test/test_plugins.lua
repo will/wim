@@ -594,9 +594,16 @@ h.test("other.nvim", function()
   trigger "other.nvim"
   h.require_ok "other-nvim"
 end)
-h.test("bufferline.nvim", function()
-  trigger "bufferline.nvim"
-  h.require_ok "bufferline"
+h.test("mini.tabline: lists buffers and marks the unsaved one", function()
+  vim.cmd.edit "unsaved.txt"
+  local buf = vim.api.nvim_get_current_buf()
+  local clean = vim.api.nvim_eval_statusline(vim.fn.eval(vim.o.tabline:sub(3)), { use_tabline = true }).str
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
+  local dirty = vim.api.nvim_eval_statusline(vim.fn.eval(vim.o.tabline:sub(3)), { use_tabline = true }).str
+  vim.api.nvim_buf_delete(buf, { force = true })
+  h.assert(clean:find("unsaved.txt ", 1, true), "not listed: " .. clean)
+  h.assert(not clean:find("unsaved.txt ●", 1, true), "marked before it changed: " .. clean)
+  h.assert(dirty:find("unsaved.txt ●", 1, true), "not marked: " .. dirty)
 end)
 h.test("noice.nvim: notifications go through snacks, and <esc> dismisses them", function()
   trigger "noice.nvim"

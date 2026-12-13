@@ -9,38 +9,19 @@ vim.api.nvim_create_autocmd("BufReadPre", {
 })
 
 vim.api.nvim_create_autocmd({ "BufAdd", "BufEnter" }, {
+  once = true,
   callback = function()
-    -- tab/buffer line
-    -- before akinsho/nvim-bufferline.lua
-    --  maybe was nicer, had unsaved marker
     utils.mini_setup "icons" -- call before tabline setup
+    utils.mini_setup("tabline", {
+      format = function(buf, label)
+        return MiniTabline.default_format(buf, label) .. (vim.bo[buf].modified and "● " or "")
+      end,
+    })
   end,
 })
 
 ---@type lz.n.Spec
 return {
-  {
-    "bufferline.nvim", -- https://github.com/akinsho/bufferline.nvim
-    event = { "BufAdd", "BufEnter" },
-    after = function()
-      require("bufferline").setup {
-        options = {
-          buffer_close_icon = "",
-          diagnostics = "nvim_lsp",
-          offsets = {
-            {
-              filetype = "snacks_layout_box",
-              text = "Explorer",
-              highlight = "Directory",
-              text_align = "left",
-              padding = 1,
-            },
-          },
-        },
-      }
-    end,
-  },
-
   {
     "noice.nvim", -- https://github.com/folke/noice.nvim
     event = "DeferredUIEnter",

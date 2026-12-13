@@ -13,19 +13,6 @@
       "url": "https://github.com/goolord/alpha-nvim/archive/764cb9e230ac64c22074085a89dfc2b59ef42ea0.tar.gz",
       "hash": "sha256-/5sZSonbTFupTCpIz+wPsrhAQN99A002wh3quMknNJQ="
     },
-    "bufferline.nvim": {
-      "type": "Git",
-      "repository": {
-        "type": "GitHub",
-        "owner": "akinsho",
-        "repo": "bufferline.nvim"
-      },
-      "branch": "main",
-      "submodules": false,
-      "revision": "655133c3b4c3e5e05ec549b9f8cc2894ac6f51b3",
-      "url": "https://github.com/akinsho/bufferline.nvim/archive/655133c3b4c3e5e05ec549b9f8cc2894ac6f51b3.tar.gz",
-      "hash": "sha256-ae4MB6+6v3awvfSUWlau9ASJ147ZpwuX1fvJdfMwo1Q="
-    },
     "conform.nvim": {
       "type": "Git",
       "repository": {
